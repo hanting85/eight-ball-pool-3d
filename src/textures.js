@@ -705,3 +705,273 @@ export function createGlowDotTexture() {
   ctx.fillRect(0, 0, s, s);
   return finishTexture(c, true);
 }
+
+// ---------------------------------------------------------------------------
+// MAX-DETAIL MICRO-TEXTURES (pockets, leather, brushed chrome, chalk, screws, nameplate, cue)
+// ---------------------------------------------------------------------------
+
+// Dark pebbled grain leather for pocket liners, throats, and drop boots
+export function createLeatherTextures() {
+  const s = 256;
+  const cC = createCanvas(s, s);
+  const bC = createCanvas(s, s);
+  const rC = createCanvas(s, s);
+  const cCtx = cC.getContext('2d');
+  const bCtx = bC.getContext('2d');
+  const rCtx = rC.getContext('2d');
+
+  const cImg = cCtx.createImageData(s, s);
+  const bImg = bCtx.createImageData(s, s);
+  const rImg = rCtx.createImageData(s, s);
+
+  for (let y = 0; y < s; y++) {
+    for (let x = 0; x < s; x++) {
+      // Multi-scale pebble grain via Voronoi-like fBM cells
+      const n1 = fbm(x * 0.14, y * 0.14, 3, 601);
+      const n2 = noise2(x * 0.38, y * 0.38, 709);
+      const pebble = Math.pow(Math.max(0, Math.min(1, n1 * 0.72 + n2 * 0.28)), 1.35);
+      const micro = (hash2(x, y, 733) - 0.5) * 0.18;
+
+      const idx = (y * s + x) * 4;
+      const base = 18 + pebble * 20 + micro * 12;
+      cImg.data[idx] = Math.max(0, Math.min(255, base + 2));
+      cImg.data[idx + 1] = Math.max(0, Math.min(255, base));
+      cImg.data[idx + 2] = Math.max(0, Math.min(255, base - 1));
+      cImg.data[idx + 3] = 255;
+
+      const bv = Math.max(0, Math.min(255, 70 + pebble * 165));
+      bImg.data[idx] = bv;
+      bImg.data[idx + 1] = bv;
+      bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+
+      // Pebble tops slightly shinier, creases matte
+      const rv = Math.max(0, Math.min(255, 205 - pebble * 70));
+      rImg.data[idx] = rv;
+      rImg.data[idx + 1] = rv;
+      rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  cCtx.putImageData(cImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+
+  return {
+    map: finishTexture(cC, true, 2, 1),
+    bumpMap: finishTexture(bC, false, 2, 1),
+    roughnessMap: finishTexture(rC, false, 2, 1),
+  };
+}
+
+// Vertical depth gradient for pocket drop-well interior (subtle lit upper leather -> deep shadow abyss)
+export function createPocketWellTexture() {
+  const w = 256;
+  const h = 256;
+  const c = createCanvas(w, h);
+  const ctx = c.getContext('2d');
+
+  // Vertical gradient: top (0) receives faint ambient light, bottom (h) drops into deep dark shadow
+  const grd = ctx.createLinearGradient(0, 0, 0, h);
+  grd.addColorStop(0.0, '#1e1c1b');
+  grd.addColorStop(0.28, '#100f0f');
+  grd.addColorStop(0.65, '#070708');
+  grd.addColorStop(1.0, '#020203');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle vertical rib/molding texture inside leather liner boot
+  for (let x = 0; x < w; x += 2) {
+    const n = (noise2(x * 0.12, 1.5, 421) - 0.5) * 8;
+    if (Math.abs(n) > 1) {
+      ctx.fillStyle = n > 0 ? `rgba(255,255,255,${n * 0.004})` : `rgba(0,0,0,${-n * 0.01})`;
+      ctx.fillRect(x, 0, 2, h * 0.72);
+    }
+  }
+  return finishTexture(c, true, 2, 1);
+}
+
+// Fine anisotropic brushed-chrome micro-streaks for corner & side pocket castings
+export function createBrushedMetalTextures() {
+  const s = 256;
+  const bC = createCanvas(s, s);
+  const rC = createCanvas(s, s);
+  const bCtx = bC.getContext('2d');
+  const rCtx = rC.getContext('2d');
+
+  const bImg = bCtx.createImageData(s, s);
+  const rImg = rCtx.createImageData(s, s);
+
+  for (let y = 0; y < s; y++) {
+    const rowShift = (hash2(1, y, 313) - 0.5) * 0.4;
+    for (let x = 0; x < s; x++) {
+      const streak = fbm(x * 0.025, y * 0.48, 2, 349) * 0.7 + rowShift * 0.3;
+      const fine = (hash2(x, y, 353) - 0.5) * 0.14;
+      const idx = (y * s + x) * 4;
+
+      const bv = Math.max(0, Math.min(255, 118 + streak * 65 + fine * 35));
+      bImg.data[idx] = bv;
+      bImg.data[idx + 1] = bv;
+      bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+
+      // Subtle roughness variance across brushed streaks (0.24..0.39)
+      const rv = Math.max(0, Math.min(255, 68 + streak * 34 + fine * 18));
+      rImg.data[idx] = rv;
+      rImg.data[idx + 1] = rv;
+      rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  bCtx.putImageData(bImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+
+  return {
+    bumpMap: finishTexture(bC, false, 2, 2),
+    roughnessMap: finishTexture(rC, false, 2, 2),
+  };
+}
+
+// Used blue Master chalk cube top with circular worn tip bowl & powdery edges
+export function createChalkTopTexture() {
+  const s = 128;
+  const c = createCanvas(s, s);
+  const ctx = c.getContext('2d');
+
+  ctx.fillStyle = '#1b64b5';
+  ctx.fillRect(0, 0, s, s);
+
+  // Subtle powdery micro-speckle
+  for (let i = 0; i < 900; i++) {
+    const x = hash2(i, 1, 919) * s;
+    const y = hash2(i, 2, 919) * s;
+    const bright = hash2(i, 3, 919) > 0.5;
+    ctx.fillStyle = bright ? 'rgba(130, 196, 250, 0.25)' : 'rgba(12, 46, 92, 0.25)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Worn concave circular tip divot in center
+  const grd = ctx.createRadialGradient(s / 2, s / 2, 4, s / 2, s / 2, s * 0.38);
+  grd.addColorStop(0.0, '#0f3f7a');
+  grd.addColorStop(0.55, '#155096');
+  grd.addColorStop(0.82, '#2d7cd0');
+  grd.addColorStop(1.0, '#1b64b5');
+  ctx.fillStyle = grd;
+  ctx.beginPath();
+  ctx.arc(s / 2, s / 2, s * 0.38, 0, Math.PI * 2);
+  ctx.fill();
+
+  return finishTexture(c, true);
+}
+
+// Slotted machined countersunk fastener head texture
+export function createScrewHeadTexture() {
+  const s = 64;
+  const c = createCanvas(s, s);
+  const ctx = c.getContext('2d');
+
+  const grd = ctx.createRadialGradient(s * 0.42, s * 0.38, 2, s / 2, s / 2, s / 2);
+  grd.addColorStop(0, '#c8d0d8');
+  grd.addColorStop(0.75, '#7e868e');
+  grd.addColorStop(1, '#3d4247');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, s, s);
+
+  // Dark recessed Phillips/cross drive slot
+  ctx.fillStyle = '#181a1d';
+  ctx.fillRect(s / 2 - 3, 14, 6, s - 28);
+  ctx.fillRect(14, s / 2 - 3, s - 28, 6);
+
+  return finishTexture(c, true);
+}
+
+// Engraved satin-chrome head-apron nameplate plaque
+export function createNameplateTexture() {
+  const w = 512;
+  const h = 112;
+  const c = createCanvas(w, h);
+  const ctx = c.getContext('2d');
+
+  const grd = ctx.createLinearGradient(0, 0, 0, h);
+  grd.addColorStop(0, '#c6cdd4');
+  grd.addColorStop(0.5, '#9ea6ae');
+  grd.addColorStop(1, '#79818a');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, w, h);
+
+  // Dark inset hairline border
+  ctx.strokeStyle = '#25292e';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 10, w - 20, h - 20);
+
+  // Corner pins
+  [26, w - 26].forEach((px) => {
+    ctx.fillStyle = '#33383e';
+    ctx.beginPath();
+    ctx.arc(px, h / 2, 7, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.fillStyle = '#1b1f24';
+  ctx.font = 'bold 30px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('CLASSIC VIII', w / 2, h / 2 - 12);
+
+  ctx.fillStyle = '#363c44';
+  ctx.font = '600 13px Inter, sans-serif';
+  ctx.fillText('TOURNAMENT EDITION · 9 FT', w / 2, h / 2 + 20);
+
+  return finishTexture(c, true);
+}
+
+// Classic 4-point spliced ebony/ivory/cherry cue forearm texture
+export function createCueForearmTexture() {
+  const w = 256;
+  const h = 256;
+  const c = createCanvas(w, h);
+  const ctx = c.getContext('2d');
+
+  // Birdseye maple forearm base
+  ctx.fillStyle = '#dfbe8f';
+  ctx.fillRect(0, 0, w, h);
+
+  // 4 sharp dark ebony points with cherry & ivory veneer lines
+  const pts = 4;
+  const step = w / pts;
+  for (let i = 0; i < pts; i++) {
+    const cx = i * step + step / 2;
+    const drawPoint = (pad, color) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(cx - step * 0.44 - pad, h);
+      ctx.lineTo(cx, h * 0.14 - pad * 2);
+      ctx.lineTo(cx + step * 0.44 + pad, h);
+      ctx.closePath();
+      ctx.fill();
+    };
+    drawPoint(5, '#191412');
+    drawPoint(2, '#8e2820');
+    drawPoint(-1, '#efe7d6');
+    drawPoint(-5, '#171110');
+  }
+
+  return finishTexture(c, true);
+}
+
+// Subtle mother-of-pearl iridescent diamond texture with routed hairline border
+export function createDiamondInlayTexture() {
+  const s = 128;
+  const c = createCanvas(s, s);
+  const ctx = c.getContext('2d');
+
+  const grd = ctx.createLinearGradient(0, 0, s, s);
+  grd.addColorStop(0, '#f4f0e4');
+  grd.addColorStop(0.45, '#d6e3ea');
+  grd.addColorStop(0.75, '#ebe2d6');
+  grd.addColorStop(1, '#dce4df');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, s, s);
+
+  return finishTexture(c, true);
+}

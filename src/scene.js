@@ -21,15 +21,23 @@ import {
 } from './constants.js';
 import {
   createBallTexture,
+  createBrushedMetalTextures,
+  createChalkTopTexture,
   createChalkWrapperTexture,
   createContactShadowTexture,
+  createCueForearmTexture,
   createCushionClothTextures,
+  createDiamondInlayTexture,
   createFeltTextures,
   createFloorTextures,
+  createLeatherTextures,
   createLinenWrapTexture,
   createMapleShaftTexture,
+  createNameplateTexture,
+  createPocketWellTexture,
   createPosterTexture,
   createRugTexture,
+  createScrewHeadTexture,
   createWoodTextures,
 } from './textures.js';
 
@@ -418,33 +426,50 @@ export class PoolScene {
       metalness: 0.56,
     });
 
-    // Brushed satin chrome / gunmetal silver pocket castings (classic 8BP style!)
+    // Brushed satin chrome / gunmetal silver pocket castings with anisotropic CNC streaks
+    const brushedTex = createBrushedMetalTextures();
     const bronzeCastingMat = new THREE.MeshStandardMaterial({
-      color: '#a8b1ba',
-      roughness: 0.32,
+      color: '#adb6bf',
+      bumpMap: brushedTex.bumpMap,
+      bumpScale: 0.0014,
+      roughnessMap: brushedTex.roughnessMap,
+      roughness: 0.85,
       metalness: 0.88,
     });
 
+    // Pebbled dark grain leather for pocket throats, liners & boots
+    const leatherTex = createLeatherTextures();
     const leatherMat = new THREE.MeshStandardMaterial({
-      color: '#151210',
-      roughness: 0.72,
-      metalness: 0.05,
+      map: leatherTex.map,
+      bumpMap: leatherTex.bumpMap,
+      bumpScale: 0.0032,
+      roughnessMap: leatherTex.roughnessMap,
+      roughness: 0.9,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
     });
 
+    // Mother-of-pearl iridescent diamond sight + dark routed bezel
     const pearlMat = new THREE.MeshPhysicalMaterial({
-      color: '#ede7d7',
-      roughness: 0.16,
+      map: createDiamondInlayTexture(),
+      roughness: 0.14,
       metalness: 0.12,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
-      iridescence: 0.6,
+      clearcoatRoughness: 0.07,
+      iridescence: 0.65,
       iridescenceIOR: 1.4,
     });
+    const bezelMat = new THREE.MeshStandardMaterial({ color: '#1b1110', roughness: 0.7 });
 
-    const deepWellMat = new THREE.MeshStandardMaterial({
-      color: '#050505',
-      roughness: 0.98,
-      metalness: 0.0,
+    // Vertical depth gradient for realistic deep pocket drop-wells
+    const wellTex = createPocketWellTexture();
+    const deepWellWallMat = new THREE.MeshBasicMaterial({
+      map: wellTex,
+      side: THREE.DoubleSide,
+    });
+    const deepWellBottomMat = new THREE.MeshBasicMaterial({
+      color: '#030304',
+      side: THREE.DoubleSide,
     });
 
     // Outer table bounds matching rail geometry EXACTLY
@@ -522,9 +547,27 @@ export class PoolScene {
     bottomTrim.position.y = -SLATE_THICKNESS - APRON_HEIGHT - 0.008;
     table.add(bottomTrim);
 
-    const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.048, 0.24), bronzeCastingMat);
+    // Engraved satin-chrome head-apron nameplate plaque
+    const plaqueMat = new THREE.MeshStandardMaterial({
+      map: createNameplateTexture(),
+      roughness: 0.34,
+      metalness: 0.78,
+    });
+    const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.052, 0.25), plaqueMat);
     plaque.position.set(-apronW / 2 - 0.004, -SLATE_THICKNESS - APRON_HEIGHT / 2, 0);
     table.add(plaque);
+
+    // Sleek satin-chrome corner skirt brackets framing the mahogany apron corners
+    [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ].forEach(([sx, sz]) => {
+      const brk = new THREE.Mesh(new THREE.BoxGeometry(0.055, APRON_HEIGHT + 0.012, 0.055), bronzeCastingMat);
+      brk.position.set(sx * (apronW / 2 - 0.015), -SLATE_THICKNESS - APRON_HEIGHT / 2 - 0.008, sz * (apronH / 2 - 0.015));
+      table.add(brk);
+    });
 
     // -------------------------------------------------------------------------
     // 3. MITERED K-66 CUSHIONS WITH ANGLED POCKET JAWS + BLACK RUBBER FACINGS!
@@ -755,17 +798,30 @@ export class PoolScene {
     addWoodRailZ(-cornerRailEndZ, cornerRailEndZ, 1);
 
     // -------------------------------------------------------------------------
-    // 5. FLUSH MOTHER-OF-PEARL DIAMOND SIGHTS
+    // 5. FLUSH MOTHER-OF-PEARL DIAMOND SIGHTS WITH DARK ROUTED INLAY BEZEL
     // -------------------------------------------------------------------------
     const dShape = new THREE.Shape();
-    dShape.moveTo(0, 0.011);
+    dShape.moveTo(0, 0.0108);
     dShape.lineTo(0.0058, 0);
-    dShape.lineTo(0, -0.011);
+    dShape.lineTo(0, -0.0108);
     dShape.lineTo(-0.0058, 0);
     dShape.closePath();
-    const dGeo = extrudeXZ(dShape, RAIL_HEIGHT - 0.001, RAIL_HEIGHT + 0.0005);
+    const dGeo = extrudeXZ(dShape, RAIL_HEIGHT - 0.001, RAIL_HEIGHT + 0.00055);
+
+    const bShape = new THREE.Shape();
+    bShape.moveTo(0, 0.0128);
+    bShape.lineTo(0.0074, 0);
+    bShape.lineTo(0, -0.0128);
+    bShape.lineTo(-0.0074, 0);
+    bShape.closePath();
+    const bGeo = extrudeXZ(bShape, RAIL_HEIGHT - 0.001, RAIL_HEIGHT + 0.0002);
 
     const addDiamond = (x, z, rotY = 0) => {
+      const bz = new THREE.Mesh(bGeo, bezelMat);
+      bz.position.set(x, 0, z);
+      bz.rotation.y = rotY;
+      table.add(bz);
+
       const d = new THREE.Mesh(dGeo, pearlMat);
       d.position.set(x, 0, z);
       d.rotation.y = rotY;
@@ -787,27 +843,56 @@ export class PoolScene {
     }
 
     // -------------------------------------------------------------------------
-    // 6. SEAMLESS BRUSHED-CHROME POCKET CASTINGS (solid non-intersecting absarc shapes!)
-    //    + Deep enclosed dark-leather pocket cups (zero green wedges, zero sticking-out rings!)
+    // 6. MAX-DETAIL POCKET HOLES: curved rolled felt lip, gradient drop-well,
+    //    pebbled leather throat liner, brushed-chrome castings & Phillips fasteners
     // -------------------------------------------------------------------------
-    const screwGeo = new THREE.CylinderGeometry(0.0042, 0.0042, 0.003, 12);
-    const screwMat = new THREE.MeshStandardMaterial({ color: '#586068', roughness: 0.35, metalness: 0.92 });
-    const innerCupMat = new THREE.MeshBasicMaterial({ color: '#050608', side: THREE.DoubleSide });
+    const screwGeo = new THREE.CylinderGeometry(0.0046, 0.0046, 0.0022, 16);
+    const screwMat = new THREE.MeshStandardMaterial({
+      map: createScrewHeadTexture(),
+      roughness: 0.34,
+      metalness: 0.85,
+    });
+    const chamferRingMat = new THREE.MeshStandardMaterial({
+      color: '#6e767f',
+      roughness: 0.38,
+      metalness: 0.88,
+    });
 
     for (const pk of POCKETS) {
-      // Deep solid enclosed black drop-well cylinder STRICTLY BELOW y = 0 (zero black drum poking onto felt!)
+      // Soft rolled slate-felt drop bevel wrapping gracefully into every pocket hole!
+      const lipPts = [
+        new THREE.Vector2(pk.rimR + 0.0025, 0.0003),
+        new THREE.Vector2(pk.rimR + 0.0005, -0.0006),
+        new THREE.Vector2(pk.rimR - 0.0012, -0.0032),
+        new THREE.Vector2(pk.rimR - 0.0016, -0.009),
+      ];
+      const lipGeo = new THREE.LatheGeometry(lipPts, 36);
+      const feltLip = new THREE.Mesh(lipGeo, leatherMat);
+      feltLip.position.set(pk.x, 0, pk.z);
+      table.add(feltLip);
+
+      // Deep solid enclosed shadow-gradient drop-well cylinder (zero flat sticker look!)
       const wellWall = new THREE.Mesh(
-        new THREE.CylinderGeometry(pk.rimR + 0.001, pk.rimR * 0.90, 0.068, 32, 1, true),
-        innerCupMat
+        new THREE.CylinderGeometry(pk.rimR - 0.0008, pk.rimR * 0.86, 0.068, 36, 1, true),
+        deepWellWallMat
       );
       wellWall.position.set(pk.x, -0.036, pk.z);
       table.add(wellWall);
 
-      // Seated at y = -0.068 (strictly ABOVE skirtTrim at -0.091 so every pocket looks deep pitch-black!)
-      const bottomWell = new THREE.Mesh(new THREE.CircleGeometry(pk.rimR * 0.96, 28), innerCupMat);
+      // Seated at y = -0.068 (strictly ABOVE skirtTrim at -0.091)
+      const bottomWell = new THREE.Mesh(new THREE.CircleGeometry(pk.rimR * 0.90, 32), deepWellBottomMat);
       bottomWell.rotation.x = -Math.PI / 2;
       bottomWell.position.set(pk.x, -0.068, pk.z);
       table.add(bottomWell);
+
+      // Thin dark-chrome chamfer trim wire edging the bottom edge of the pocket throat
+      const rimWire = new THREE.Mesh(
+        new THREE.TorusGeometry(pk.rimR - 0.0005, 0.0022, 8, 32),
+        chamferRingMat
+      );
+      rimWire.rotation.x = Math.PI / 2;
+      rimWire.position.set(pk.x, -0.0018, pk.z);
+      table.add(rimWire);
 
       // Subtle black inner throat wall ONLY along the outer arc rising inside the chrome casting
       const arcR = pk.rimR + 0.0005;
@@ -1019,6 +1104,14 @@ export class PoolScene {
       foot.position.y = FLOOR_Y + 0.021;
       lg.add(foot);
 
+      // Machined chrome collar ring uniting tapered leg shaft & adjustable foot disc
+      const collarRing = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.072, 0.075, 0.026, 20),
+        bronzeCastingMat
+      );
+      collarRing.position.y = FLOOR_Y + 0.052;
+      lg.add(collarRing);
+
       lg.position.set(lx, 0, lz);
       table.add(lg);
     });
@@ -1057,7 +1150,7 @@ export class PoolScene {
 
     const wrapperTex = createChalkWrapperTexture();
     const chalkPaperMat = new THREE.MeshStandardMaterial({ map: wrapperTex, roughness: 0.72 });
-    const chalkBlueMat = new THREE.MeshStandardMaterial({ color: '#1b64b5', roughness: 0.96 });
+    const chalkBlueMat = new THREE.MeshStandardMaterial({ map: createChalkTopTexture(), roughness: 0.96 });
     const chalkGeo = new THREE.BoxGeometry(0.025, 0.023, 0.025);
     const chalkMats = [
       chalkPaperMat,
@@ -1197,7 +1290,14 @@ export class PoolScene {
       stick.add(ring);
     });
 
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.0114, 0.0128, 0.22, 16), ebonyMat);
+    // Classic 4-point spliced ebony/ivory/cherry veneer cue forearm
+    const forearmMat = new THREE.MeshPhysicalMaterial({
+      map: createCueForearmTexture(),
+      roughness: 0.24,
+      clearcoat: 0.88,
+      clearcoatRoughness: 0.1,
+    });
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.0114, 0.0128, 0.22, 20), forearmMat);
     forearm.rotation.z = Math.PI / 2;
     forearm.position.x = -0.867;
     forearm.castShadow = true;
