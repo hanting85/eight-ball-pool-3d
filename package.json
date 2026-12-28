@@ -10,7 +10,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "desktop": "vite build && electron .",
-    "desktop:build": "vite build && electron-packager . EightBallPool --platform=win32 --arch=x64 --out=release --overwrite --ignore=\"^/(src|release|node_modules|index\\.html|vite\\.config\\.js|README\\.md|\\.git)\""
+    "desktop:build": "vite build && electron-packager . EightBallPool --platform=win32 --arch=x64 --icon=electron/icon.ico --out=release --overwrite --ignore=\"^/(src|release|node_modules|index\\.html|vite\\.config\\.js|README\\.md|\\.git)\""
   },
   "dependencies": {
     "three": "^0.172.0"

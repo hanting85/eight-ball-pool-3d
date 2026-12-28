@@ -14,6 +14,7 @@ function createWindow() {
     minWidth: 720,
     minHeight: 540,
     title: '3D 8-Ball Pool',
+    icon: path.join(__dirname, 'icon.png'),
     backgroundColor: '#0e1115',
     autoHideMenuBar: true,
     webPreferences: {
