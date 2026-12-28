@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D 8-Ball Pool — Three.js</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Top HUD Bar -->
+      <header class="hud-top">
+        <div class="scoreboard">
+          <div id="card-p0" class="player-card active">
+            <div class="player-meta">
+              <span class="player-name" id="name-p0">You</span>
+              <span class="player-group" id="group-p0">Open Table</span>
+            </div>
+            <div class="ball-tray" id="tray-p0"></div>
+          </div>
+
+          <div class="vs-pill">8-BALL</div>
+
+          <div id="card-p1" class="player-card">
+            <div class="player-meta align-right">
+              <span class="player-name" id="name-p1">AI · Med</span>
+              <span class="player-group" id="group-p1">Open Table</span>
+            </div>
+            <div class="ball-tray align-right" id="tray-p1"></div>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="cam-pills" role="group" aria-label="Camera views">
+            <button data-cam="broadcast" class="cam-btn active" title="Broadcast view (1)">Broadcast</button>
+            <button data-cam="overhead" class="cam-btn" title="Overhead view (2)">Top</button>
+            <button data-cam="cue" class="cam-btn" title="Cue aim view (3)">Cue</button>
+            <button data-cam="orbit" class="cam-btn" title="Free orbit (4)">Orbit</button>
+          </div>
+          <button id="btn-mute" class="icon-btn" title="Toggle Sound">🔊</button>
+          <button id="btn-new" class="action-btn" title="Menu / New Rack">New Game</button>
+        </div>
+      </header>
+
+      <!-- Toast / Turn Banner -->
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- Bottom-left Spin (English) Control & Hint -->
+      <div class="hud-bottom-left">
+        <div class="spin-widget" id="spin-widget" title="Click/drag to apply English/Top/Back spin. Double-click to reset.">
+          <div class="spin-crosshair-h"></div>
+          <div class="spin-crosshair-v"></div>
+          <div class="spin-dot" id="spin-dot"></div>
+        </div>
+        <div class="spin-info">
+          <div class="spin-title">
+            <span>SPIN</span>
+            <button id="btn-reset-spin" class="tiny-btn">Center</button>
+          </div>
+          <div class="hint-text">
+            <div><b>Move / Left-drag</b> Aim · <b>Shift</b> Fine</div>
+            <div><b>Pull Bar / Space</b> Shoot · <b>Right-drag</b> Orbit</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right-side Vertical Power Pull Bar -->
+      <div class="power-panel" id="power-panel">
+        <div class="power-label">POWER</div>
+        <div class="power-track" id="power-track" title="Pull down and release to shoot">
+          <div class="power-fill" id="power-fill"></div>
+          <div class="power-cue-handle" id="power-handle">
+            <div class="handle-tip"></div>
+            <div class="handle-shaft"></div>
+            <div class="handle-butt"></div>
+          </div>
+        </div>
+        <div class="power-pct" id="power-pct">0%</div>
+      </div>
+
+      <!-- Start / Game Over Overlay -->
+      <div id="overlay" class="overlay">
+        <div class="modal">
+          <div class="modal-badge" id="modal-badge">THREE.JS BILLIARDS</div>
+          <h1 id="modal-title">8-Ball Pool</h1>
+          <p id="modal-subtitle">Classic billiards with realistic physics, spin control, and smart AI.</p>
+
+          <div class="mode-section">
+            <div class="section-label">Game Mode</div>
+            <div class="mode-grid">
+              <button class="mode-btn selected" data-mode="ai" id="mode-ai">vs AI</button>
+              <button class="mode-btn" data-mode="pvp" id="mode-pvp">2 Players</button>
+            </div>
+          </div>
+
+          <div class="mode-section" id="diff-section">
+            <div class="section-label">AI Difficulty</div>
+            <div class="diff-grid">
+              <button class="diff-btn" data-diff="easy">Easy</button>
+              <button class="diff-btn selected" data-diff="medium">Medium</button>
+              <button class="diff-btn" data-diff="hard">Hard</button>
+            </div>
+          </div>
+
+          <button id="btn-start" class="start-btn">Play Rack</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
