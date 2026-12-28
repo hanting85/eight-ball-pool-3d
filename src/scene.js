@@ -163,14 +163,14 @@ export class PoolScene {
     greenBounce.position.y = -2.2;
     envScene.add(greenBounce);
 
-    // Classic overhead rectangular billiard softbox reflections for glossy Aramith balls
-    const softboxMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.95, 2.45) });
+    // Balanced overhead softbox (rich glossy ball reflections WITHOUT blowing chrome to flat white!)
+    const softboxMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.85, 1.72, 1.48) });
     const boxMain = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 1.2), softboxMat);
     boxMain.rotation.x = Math.PI / 2;
     boxMain.position.set(0, 3.1, 0);
     envScene.add(boxMain);
 
-    const sconceMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.0, 1.45, 0.85) });
+    const sconceMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.05, 0.65) });
     [-6.6, 6.6].forEach((x) => {
       const s = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.85), sconceMat);
       s.position.set(x, 1.3, 0);
@@ -178,16 +178,16 @@ export class PoolScene {
       envScene.add(s);
     });
 
-    const coolMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 0.85, 1.3) });
+    const coolMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 0.65, 1.0) });
     const coolStrip = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 1.2), coolMat);
     coolStrip.position.set(0, 1.8, -4.7);
     envScene.add(coolStrip);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     pmrem.compileEquirectangularShader();
-    const rt = pmrem.fromScene(envScene, 0.04);
+    const rt = pmrem.fromScene(envScene, 0.045);
     this.scene.environment = rt.texture;
-    this.scene.environmentIntensity = 0.78;
+    this.scene.environmentIntensity = 0.58;
     pmrem.dispose();
   }
 
@@ -412,12 +412,12 @@ export class PoolScene {
     const woodMat = new THREE.MeshPhysicalMaterial({
       map: this.woodTexSet.map,
       bumpMap: this.woodTexSet.bumpMap,
-      bumpScale: 0.0032,
+      bumpScale: 0.0034,
       roughnessMap: this.woodTexSet.roughnessMap,
-      roughness: 0.52,
-      metalness: 0.03,
-      clearcoat: 0.34,
-      clearcoatRoughness: 0.34,
+      roughness: 0.62,
+      metalness: 0.02,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.36,
     });
 
     const slateTrimMat = new THREE.MeshStandardMaterial({
@@ -426,15 +426,15 @@ export class PoolScene {
       metalness: 0.56,
     });
 
-    // Brushed satin chrome / gunmetal silver pocket castings with anisotropic CNC streaks
+    // Satin brushed gunmetal-chrome pocket castings (shows crisp CNC grain & screws, never blows out!)
     const brushedTex = createBrushedMetalTextures();
     const bronzeCastingMat = new THREE.MeshStandardMaterial({
-      color: '#adb6bf',
+      color: '#8b95a0',
       bumpMap: brushedTex.bumpMap,
-      bumpScale: 0.0014,
+      bumpScale: 0.0018,
       roughnessMap: brushedTex.roughnessMap,
-      roughness: 0.85,
-      metalness: 0.88,
+      roughness: 0.92,
+      metalness: 0.84,
     });
 
     // Pebbled dark grain leather for pocket throats, liners & boots
@@ -707,9 +707,16 @@ export class PoolScene {
       addFacing(B_bot, B_botB, B_topB, B_top, B_nose);
     };
 
-    // Build all 6 cushions with authentic tournament pocket jaw flares!
-    const CORNER_FLARE = 0.032; // ~142° corner pocket opening
-    const SIDE_FLARE = 0.016; // ~108° side pocket opening
+    // EXACT sub-millimeter pocket jaw flare math so blue cushion jaw ends meet chrome castings at 0.000m gap!
+    const CORNER_RCast = POCKETS[0].rimR + 0.003; // 0.075
+    const SIDE_RCast = POCKETS[1].rimR + 0.0032; // 0.0712
+    const cornerDz = railInnerBackZ - Math.abs(POCKETS[0].z); // 0.033
+    const sideDz = railInnerBackZ - Math.abs(POCKETS[1].z); // 0.013
+    const cornerHitBackX = Math.abs(POCKETS[0].x) - Math.sqrt(Math.max(0.0001, CORNER_RCast * CORNER_RCast - cornerDz * cornerDz)); // 1.2446
+    const sideHitBackX = Math.sqrt(Math.max(0.0001, SIDE_RCast * SIDE_RCast - sideDz * sideDz)); // 0.0700
+
+    const CORNER_FLARE = cornerHitBackX - (HALF_W - CORNER_GAP); // exact match on both X & Z!
+    const SIDE_FLARE = sideHitBackX - SIDE_GAP; // exact match on both side pockets!
     buildMiteredCushionX(-HALF_W + CORNER_GAP, -SIDE_GAP, -HALF_H, -1, CORNER_FLARE, SIDE_FLARE);
     buildMiteredCushionX(SIDE_GAP, HALF_W - CORNER_GAP, -HALF_H, -1, SIDE_FLARE, CORNER_FLARE);
     buildMiteredCushionX(-HALF_W + CORNER_GAP, -SIDE_GAP, HALF_H, 1, CORNER_FLARE, SIDE_FLARE);
@@ -742,7 +749,7 @@ export class PoolScene {
 
     const addWoodRailX = (x1, x2, signZ) => {
       const s = new THREE.Shape();
-      const zIn = signZ * (railInnerBackZ - 0.002);
+      const zIn = signZ * railInnerBackZ;
       const zOut = signZ * Z_OUT;
       s.moveTo(x1, Math.min(zIn, zOut));
       s.lineTo(x2, Math.min(zIn, zOut));
@@ -750,10 +757,10 @@ export class PoolScene {
       s.lineTo(x1, Math.max(zIn, zOut));
       s.closePath();
 
-      const geo = extrudeXZ(s, 0.0, RAIL_HEIGHT - 0.003, {
-        thickness: 0.003,
-        size: 0.003,
-        segments: 4,
+      const geo = extrudeXZ(s, 0.0, RAIL_HEIGHT - 0.002, {
+        thickness: 0.002,
+        size: 0.002,
+        segments: 3,
       });
       geo.computeVertexNormals();
       applyRailWoodUVs(geo, false);
@@ -765,7 +772,7 @@ export class PoolScene {
 
     const addWoodRailZ = (z1, z2, signX) => {
       const s = new THREE.Shape();
-      const xIn = signX * (railInnerBackX - 0.002);
+      const xIn = signX * railInnerBackX;
       const xOut = signX * X_OUT;
       s.moveTo(Math.min(xIn, xOut), z1);
       s.lineTo(Math.max(xIn, xOut), z1);
@@ -773,10 +780,10 @@ export class PoolScene {
       s.lineTo(Math.min(xIn, xOut), z2);
       s.closePath();
 
-      const geo = extrudeXZ(s, 0.0, RAIL_HEIGHT - 0.003, {
-        thickness: 0.003,
-        size: 0.003,
-        segments: 4,
+      const geo = extrudeXZ(s, 0.0, RAIL_HEIGHT - 0.002, {
+        thickness: 0.002,
+        size: 0.002,
+        segments: 3,
       });
       geo.computeVertexNormals();
       applyRailWoodUVs(geo, true);
@@ -786,14 +793,15 @@ export class PoolScene {
       table.add(rail);
     };
 
-    const cornerRailEndX = HALF_W - CORNER_GAP + CORNER_FLARE; // 1.234 (flush with cushion jaw back!)
-    const sideRailEndX = SIDE_GAP + SIDE_FLARE; // 0.084
-    const cornerRailEndZ = HALF_H - CORNER_GAP + CORNER_FLARE; // 0.584
+    const cornerRailEndX = cornerHitBackX - 0.002; // tucked cleanly under corner casting!
+    const sideRailEndX = sideHitBackX; // EXACT match with side cushion jaw & casting inner curve!
+    const sideWoodStart = sideHitBackX + 0.016; // wood butts cleanly under side casting lip (ZERO z-fighting!)
+    const cornerRailEndZ = HALF_H - CORNER_GAP + CORNER_FLARE - 0.002;
 
-    addWoodRailX(-cornerRailEndX, -sideRailEndX, -1);
-    addWoodRailX(sideRailEndX, cornerRailEndX, -1);
-    addWoodRailX(-cornerRailEndX, -sideRailEndX, 1);
-    addWoodRailX(sideRailEndX, cornerRailEndX, 1);
+    addWoodRailX(-cornerRailEndX, -sideWoodStart, -1);
+    addWoodRailX(sideWoodStart, cornerRailEndX, -1);
+    addWoodRailX(-cornerRailEndX, -sideWoodStart, 1);
+    addWoodRailX(sideWoodStart, cornerRailEndX, 1);
     addWoodRailZ(-cornerRailEndZ, cornerRailEndZ, -1);
     addWoodRailZ(-cornerRailEndZ, cornerRailEndZ, 1);
 
@@ -899,32 +907,33 @@ export class PoolScene {
       const throatH = RAIL_HEIGHT - 0.002;
       if (pk.isSide) {
         const sZ = Math.sign(pk.z);
-        const hw = sideRailEndX + 0.006;
+        const hw = sideRailEndX + 0.018;
         const zIn = sZ * railInnerBackZ;
-        const zOut = sZ * (Z_OUT + 0.012);
-        const zCtrl = sZ * (Z_OUT + 0.024);
-        const rCast = pk.rimR + 0.001;
+        const zOut = sZ * (Z_OUT + 0.006);
+        const zCtrl = sZ * (Z_OUT + 0.016);
+        const rCast = SIDE_RCast;
         const dz = zIn - pk.z;
         const dxHit = Math.sqrt(Math.max(0.0001, rCast * rCast - dz * dz));
 
-        // Clean exact outer-semicircle vertical leather ribbon (NO protruding drum!)
+        // Clean exact outer-semicircle vertical leather ribbon tucked strictly INSIDE brushed-chrome plate!
+        const sideArcR = rCast - 0.0006;
         const aLeft = Math.atan2(zIn - pk.z, -dxHit);
         const aRight = Math.atan2(zIn - pk.z, dxHit);
         let span = aRight - aLeft;
         while (span < 0) span += Math.PI * 2;
         const midS = aLeft + span * 0.5;
         const sideArcSpan = (Math.sin(midS) * sZ > 0) ? span : -(Math.PI * 2 - span);
-        const segs = 22;
+        const segs = 28;
         const tPos = [];
         for (let i = 0; i < segs; i++) {
           const t0 = aLeft + (sideArcSpan * i) / segs;
           const t1 = aLeft + (sideArcSpan * (i + 1)) / segs;
-          const x0 = pk.x + Math.cos(t0) * arcR;
-          const z0 = pk.z + Math.sin(t0) * arcR;
-          const x1 = pk.x + Math.cos(t1) * arcR;
-          const z1 = pk.z + Math.sin(t1) * arcR;
-          tPos.push(x0, -0.02, z0, x1, -0.02, z1, x1, throatH, z1);
-          tPos.push(x0, -0.02, z0, x1, throatH, z1, x0, throatH, z0);
+          const x0 = pk.x + Math.cos(t0) * sideArcR;
+          const z0 = pk.z + Math.sin(t0) * sideArcR;
+          const x1 = pk.x + Math.cos(t1) * sideArcR;
+          const z1 = pk.z + Math.sin(t1) * sideArcR;
+          tPos.push(x0, -0.02, z0, x1, -0.02, z1, x1, throatH - 0.002, z1);
+          tPos.push(x0, -0.02, z0, x1, throatH - 0.002, z1, x0, throatH - 0.002, z0);
         }
         const tGeo = new THREE.BufferGeometry();
         tGeo.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
@@ -992,7 +1001,7 @@ export class PoolScene {
         const zEnd = sZ * (Z_OUT + 0.008);
         const xIn = sX * railInnerBackX;
         const zIn = sZ * railInnerBackZ;
-        const rCast = pk.rimR + 0.001;
+        const rCast = CORNER_RCast;
         const cornerR = 0.092;
 
         // Compute exact intersections of pocket arc with rail inner planes z = zIn and x = xIn
@@ -1012,18 +1021,19 @@ export class PoolScene {
         const arcClockwise = !ccwFacesOut;
         const arcSpan = ccwFacesOut ? ccwDiff : -(Math.PI * 2 - ccwDiff);
 
-        // Clean vertical dark-leather inner throat ribbon strictly along the outer pocket arc
-        const segs = 22;
+        // Clean vertical dark-leather inner throat ribbon tucked strictly INSIDE corner chrome casting
+        const cornerArcR = rCast - 0.0006;
+        const segs = 28;
         const tPos = [];
         for (let i = 0; i < segs; i++) {
           const t0 = aShort + (arcSpan * i) / segs;
           const t1 = aShort + (arcSpan * (i + 1)) / segs;
-          const x0 = pk.x + Math.cos(t0) * arcR;
-          const z0 = pk.z + Math.sin(t0) * arcR;
-          const x1 = pk.x + Math.cos(t1) * arcR;
-          const z1 = pk.z + Math.sin(t1) * arcR;
-          tPos.push(x0, -0.02, z0, x1, -0.02, z1, x1, throatH, z1);
-          tPos.push(x0, -0.02, z0, x1, throatH, z1, x0, throatH, z0);
+          const x0 = pk.x + Math.cos(t0) * cornerArcR;
+          const z0 = pk.z + Math.sin(t0) * cornerArcR;
+          const x1 = pk.x + Math.cos(t1) * cornerArcR;
+          const z1 = pk.z + Math.sin(t1) * cornerArcR;
+          tPos.push(x0, -0.02, z0, x1, -0.02, z1, x1, throatH - 0.002, z1);
+          tPos.push(x0, -0.02, z0, x1, throatH - 0.002, z1, x0, throatH - 0.002, z0);
         }
         const tGeo = new THREE.BufferGeometry();
         tGeo.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
@@ -1043,11 +1053,11 @@ export class PoolScene {
         cShape.absarc(pk.x, pk.z, rCast, aShort, aLong, arcClockwise);
         cShape.closePath();
 
-        const cGeo = extrudeXZ(cShape, 0.001, RAIL_HEIGHT - 0.003, {
-          thickness: 0.003,
-          size: 0.0025,
+        const cGeo = extrudeXZ(cShape, 0.001, RAIL_HEIGHT - 0.0014, {
+          thickness: 0.0022,
+          size: 0.0018,
           segments: 3,
-          curveSegments: 28,
+          curveSegments: 32,
         });
         const casting = new THREE.Mesh(cGeo, bronzeCastingMat);
         casting.castShadow = true;
