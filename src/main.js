@@ -28,11 +28,17 @@ const trayP0 = document.getElementById('tray-p0');
 const trayP1 = document.getElementById('tray-p1');
 
 const toastEl = document.getElementById('toast');
+const aiPanel = document.getElementById('ai-panel');
+const aiDiffPill = document.getElementById('ai-diff-pill');
+const aiHeadline = document.getElementById('ai-headline');
+const aiStepsEl = document.getElementById('ai-steps');
+const aiCandidatesEl = document.getElementById('ai-candidates');
 const spinWidget = document.getElementById('spin-widget');
 const spinDot = document.getElementById('spin-dot');
 const btnResetSpin = document.getElementById('btn-reset-spin');
 
 const powerPanel = document.getElementById('power-panel');
+const chuteBallsEl = document.getElementById('chute-balls');
 const powerTrack = document.getElementById('power-track');
 const powerFill = document.getElementById('power-fill');
 const powerHandle = document.getElementById('power-handle');
@@ -80,6 +86,43 @@ const game = {
 };
 
 let toastTimer = null;
+let aiPanelHideTimer = null;
+
+function showAIReasoning(reasoning, revealedCount = Infinity) {
+  if (!reasoning) return;
+  clearTimeout(aiPanelHideTimer);
+  aiDiffPill.textContent = game.difficulty.toUpperCase();
+  aiHeadline.textContent = reasoning.headline || 'Evaluating table...';
+
+  aiStepsEl.innerHTML = '';
+  const steps = (reasoning.steps || []).slice(0, revealedCount);
+  for (const s of steps) {
+    const li = document.createElement('li');
+    li.textContent = s;
+    aiStepsEl.appendChild(li);
+  }
+
+  aiCandidatesEl.innerHTML = '';
+  if (revealedCount >= 2 && reasoning.candidates && reasoning.candidates.length > 0) {
+    reasoning.candidates.forEach((c, idx) => {
+      const row = document.createElement('div');
+      row.className = idx === 0 ? 'ai-cand-row best' : 'ai-cand-row';
+      row.innerHTML = `<span>${idx === 0 ? '★ ' : ''}#${c.ballId} → ${c.pocketName} (${c.cutDeg}°)</span><span>${c.score.toFixed(2)}</span>`;
+      aiCandidatesEl.appendChild(row);
+    });
+  }
+
+  aiPanel.classList.remove('hidden');
+}
+
+function hideAIReasoning(delay = 0) {
+  clearTimeout(aiPanelHideTimer);
+  if (delay > 0) {
+    aiPanelHideTimer = setTimeout(() => aiPanel.classList.add('hidden'), delay);
+  } else {
+    aiPanel.classList.add('hidden');
+  }
+}
 
 function showToast(msg, isFoul = false, duration = 2600) {
   toastEl.textContent = msg;
@@ -134,6 +177,7 @@ function initRack() {
 
   poolScene.resetBallRotations();
   poolScene.syncBalls(game.balls, 0);
+  hideAIReasoning(0);
   updateSpinUI();
   updatePowerUI(0);
   updateHUD();
@@ -165,6 +209,7 @@ function updateHUD() {
 
   renderBallTray(trayP0, game.groups[0]);
   renderBallTray(trayP1, game.groups[1]);
+  renderReturnChute();
 
   const humanTurn =
     (game.phase === 'AIMING' || game.phase === 'BALL_IN_HAND') &&
@@ -192,6 +237,22 @@ function renderBallTray(container, group) {
     el.style.setProperty('--bcolor', def.color);
     el.setAttribute('data-num', String(id));
     container.appendChild(el);
+  }
+}
+
+function renderReturnChute() {
+  if (!chuteBallsEl) return;
+  chuteBallsEl.innerHTML = '';
+  const pocketed = game.balls.filter((b) => b.id > 0 && b.pocketed);
+  for (const b of pocketed.slice(-11)) {
+    const def = BALL_DEFS[b.id];
+    const el = document.createElement('div');
+    el.className = 'mini-ball';
+    if (def.stripe) el.classList.add('stripe');
+    el.style.background = def.stripe ? '#f5f1e6' : def.color;
+    el.style.setProperty('--bcolor', def.color);
+    el.setAttribute('data-num', String(b.id));
+    chuteBallsEl.appendChild(el);
   }
 }
 
@@ -337,7 +398,9 @@ function onShotSettled() {
   // Enter next state
   if (game.mode === 'ai' && game.currentPlayer === 1) {
     game.phase = 'AI_THINKING';
-    game.aiTimer = 0.85;
+    game.aiTimer = 2.15;
+    game.aiDuration = 2.15;
+    game.aiShownSteps = 0;
     if (result.ballInHand) {
       placeCueBallForAI(result.behindHeadstring);
     }
@@ -347,9 +410,12 @@ function onShotSettled() {
       isBreakShot: game.isBreakShot,
       difficulty: game.difficulty,
     });
+    showAIReasoning(game.aiPlan.reasoning, 1);
   } else if (result.ballInHand) {
+    hideAIReasoning(1400);
     game.phase = 'BALL_IN_HAND';
   } else {
+    hideAIReasoning(1400);
     game.phase = 'AIMING';
   }
 
@@ -657,19 +723,36 @@ function animate(now) {
     updatePowerUI(game.power);
   }
 
-  // AI turn execution
+  // AI turn execution with live step-by-step reasoning display & candidate cue sweep
   if (game.phase === 'AI_THINKING' && game.aiPlan) {
-    // Smoothly swing AI cue stick toward chosen angle
-    let diff = game.aiPlan.angle - game.aimAngle;
+    const elapsed = (game.aiDuration || 2.15) - game.aiTimer;
+    const totalSteps = (game.aiPlan.reasoning?.steps || []).length;
+    const reveal = Math.min(totalSteps, 1 + Math.floor(elapsed / 0.34));
+    if (reveal !== game.aiShownSteps) {
+      game.aiShownSteps = reveal;
+      showAIReasoning(game.aiPlan.reasoning, reveal);
+    }
+
+    // Subtly sweep cue between top candidate angles before locking onto final target
+    let desiredAngle = game.aiPlan.angle;
+    const alts = game.aiPlan.altAngles;
+    if (alts && alts.length > 1 && elapsed < 0.72) {
+      desiredAngle = alts[1];
+    } else if (alts && alts.length > 2 && elapsed < 1.05) {
+      desiredAngle = alts[2];
+    }
+
+    let diff = desiredAngle - game.aimAngle;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    game.aimAngle += diff * Math.min(1, dt * 6);
+    game.aimAngle += diff * Math.min(1, dt * 6.5);
 
     game.aiTimer -= dt;
-    if (game.aiTimer <= 0.35) {
-      game.power = Math.min(game.aiPlan.power, game.power + dt * 2.2);
+    if (game.aiTimer <= 0.42) {
+      game.power = Math.min(game.aiPlan.power, game.power + dt * 2.1);
     }
     if (game.aiTimer <= 0) {
+      showAIReasoning(game.aiPlan.reasoning, totalSteps);
       game.aimAngle = game.aiPlan.angle;
       const plan = game.aiPlan;
       game.aiPlan = null;

@@ -52,6 +52,18 @@
       <!-- Toast / Turn Banner -->
       <div id="toast" class="toast hidden"></div>
 
+      <!-- AI Reasoning Display Panel -->
+      <aside id="ai-panel" class="ai-panel hidden" aria-live="polite">
+        <div class="ai-panel-head">
+          <span class="ai-dot"></span>
+          <span class="ai-tag">AI REASONING</span>
+          <span class="ai-diff-pill" id="ai-diff-pill">MED</span>
+        </div>
+        <div class="ai-headline" id="ai-headline">Analyzing rack...</div>
+        <ul class="ai-steps" id="ai-steps"></ul>
+        <div class="ai-candidates" id="ai-candidates"></div>
+      </aside>
+
       <!-- Bottom-left Spin (English) Control & Hint -->
       <div class="hud-bottom-left">
         <div class="spin-widget" id="spin-widget" title="Click/drag to apply English/Top/Back spin. Double-click to reset.">
@@ -71,18 +83,25 @@
         </div>
       </div>
 
-      <!-- Right-side Vertical Power Pull Bar -->
-      <div class="power-panel" id="power-panel">
-        <div class="power-label">POWER</div>
-        <div class="power-track" id="power-track" title="Pull down and release to shoot">
-          <div class="power-fill" id="power-fill"></div>
-          <div class="power-cue-handle" id="power-handle">
-            <div class="handle-tip"></div>
-            <div class="handle-shaft"></div>
-            <div class="handle-butt"></div>
+      <!-- Right-side Vertical Power Pull Bar + Classic Chrome Ball-Return Chute -->
+      <div class="right-dock">
+        <div class="power-panel" id="power-panel">
+          <div class="power-label">POWER</div>
+          <div class="power-track" id="power-track" title="Pull down and release to shoot">
+            <div class="power-fill" id="power-fill"></div>
+            <div class="power-cue-handle" id="power-handle">
+              <div class="handle-tip"></div>
+              <div class="handle-shaft"></div>
+              <div class="handle-butt"></div>
+            </div>
           </div>
+          <div class="power-pct" id="power-pct">0%</div>
         </div>
-        <div class="power-pct" id="power-pct">0%</div>
+
+        <div class="return-chute" id="return-chute" title="Pocketed balls">
+          <div class="chute-bars"></div>
+          <div class="chute-balls" id="chute-balls"></div>
+        </div>
       </div>
 
       <!-- Start / Game Over Overlay -->

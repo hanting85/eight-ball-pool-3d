@@ -386,39 +386,76 @@ function isPathClear(x1, z1, x2, z2, balls, ignoreIds, clearance = BALL_D * 0.99
   return true;
 }
 
-// Smart AI shot selector for Easy / Medium / Hard
+const POCKET_NAMES = [
+  'Top-Left Corner',
+  'Top Side',
+  'Top-Right Corner',
+  'Bottom-Left Corner',
+  'Bottom Side',
+  'Bottom-Right Corner',
+];
+
+// Smart AI shot selector for Easy / Medium / Hard with transparent reasoning log
 export function chooseAIShot({ balls, aiGroup, isBreakShot, difficulty = 'medium' }) {
   const cue = balls.find((b) => b.id === 0);
-  if (!cue || cue.pocketed) return { angle: 0, power: 0.65, spin: { x: 0, y: 0 } };
+  if (!cue || cue.pocketed) {
+    return {
+      angle: 0,
+      power: 0.65,
+      spin: { x: 0, y: 0 },
+      reasoning: {
+        headline: 'Recovering cue ball',
+        steps: ['Cue ball unavailable — defaulting to center line shot.'],
+        candidates: [],
+      },
+    };
+  }
 
   if (isBreakShot) {
     const apex = balls.find((b) => !b.pocketed && b.id !== 0);
     const baseAngle = apex ? Math.atan2(apex.z - cue.z, apex.x - cue.x) : 0;
     const jitter = (Math.random() - 0.5) * 0.035;
+    const power = 0.92 + Math.random() * 0.08;
     return {
       angle: baseAngle + jitter,
-      power: 0.92 + Math.random() * 0.08,
+      power,
       spin: { x: 0, y: 0.15 },
+      reasoning: {
+        headline: 'Power Break Shot',
+        steps: [
+          `Target: head ball #${apex ? apex.id : '?'} at rack apex`,
+          `Applied slight top-spin (+15%) to hold center table`,
+          `Selected ${Math.round(power * 100)}% break power`,
+        ],
+        candidates: [],
+      },
     };
   }
 
   // Determine legal target balls
   const onEight = Boolean(aiGroup && isGroupCleared(balls, aiGroup));
   let candidates;
+  let targetLabel;
   if (onEight) {
     candidates = balls.filter((b) => !b.pocketed && b.id === 8);
+    targetLabel = 'the 8-ball';
   } else if (aiGroup) {
     candidates = balls.filter((b) => !b.pocketed && getBallGroup(b.id) === aiGroup);
+    targetLabel = `${aiGroup} (${candidates.length} left)`;
   } else {
     candidates = balls.filter((b) => !b.pocketed && b.id !== 0 && b.id !== 8);
+    targetLabel = `open table (${candidates.length} object balls)`;
   }
 
   let bestShot = null;
   let bestScore = -Infinity;
+  const totalLines = candidates.length * POCKETS.length;
+  const playable = [];
+  let blockedCount = 0;
+  let steepCount = 0;
 
   for (const ball of candidates) {
     for (const pk of POCKETS) {
-      // Aim inside the mouth slightly rather than behind the corner frame
       const targetX = pk.x + (pk.isSide ? 0 : Math.sign(-pk.x) * 0.015);
       const targetZ = pk.z + Math.sign(-pk.z) * (pk.isSide ? 0.02 : 0.015);
 
@@ -429,12 +466,11 @@ export function chooseAIShot({ balls, aiGroup, isBreakShot, difficulty = 'medium
       const uX = bpX / bpLen;
       const uZ = bpZ / bpLen;
 
-      // Ghost ball position behind object ball
       const ghostX = ball.x - uX * BALL_D;
       const ghostZ = ball.z - uZ * BALL_D;
 
-      // Keep ghost ball inside table
       if (Math.abs(ghostX) > HALF_W - BALL_R * 0.9 || Math.abs(ghostZ) > HALF_H - BALL_R * 0.9) {
+        steepCount++;
         continue;
       }
 
@@ -445,18 +481,25 @@ export function chooseAIShot({ balls, aiGroup, isBreakShot, difficulty = 'medium
       const cX = cgX / cgLen;
       const cZ = cgZ / cgLen;
 
-      // Cut alignment dot product (1 = straight in, 0 = 90° impossible)
       const cutDot = cX * uX + cZ * uZ;
-      if (cutDot < 0.24) continue;
+      if (cutDot < 0.24) {
+        steepCount++;
+        continue;
+      }
 
-      if (!isPathClear(cue.x, cue.z, ghostX, ghostZ, balls, [0, ball.id], BALL_D * 0.96)) continue;
-      if (!isPathClear(ball.x, ball.z, targetX, targetZ, balls, [0, ball.id], BALL_D * 0.90)) continue;
+      if (!isPathClear(cue.x, cue.z, ghostX, ghostZ, balls, [0, ball.id], BALL_D * 0.96)) {
+        blockedCount++;
+        continue;
+      }
+      if (!isPathClear(ball.x, ball.z, targetX, targetZ, balls, [0, ball.id], BALL_D * 0.90)) {
+        blockedCount++;
+        continue;
+      }
 
-      // Score shot favorability
       let score = cutDot * 3.0 - bpLen * 0.95 - cgLen * 0.45;
       if (pk.isSide && cutDot < 0.6) score -= 0.7;
 
-      // Slight scratch penalty check (straight line tangent into a pocket)
+      let scratchRisk = false;
       const tx = cX - uX * cutDot;
       const tz = cZ - uZ * cutDot;
       const tLen = Math.hypot(tx, tz);
@@ -469,23 +512,44 @@ export function chooseAIShot({ balls, aiGroup, isBreakShot, difficulty = 'medium
           const proj = sx * dX + sz * dZ;
           if (proj > 0) {
             const perp = Math.abs(sx * dZ - sz * dX);
-            if (perp < spk.r * 0.9) score -= 0.9;
+            if (perp < spk.r * 0.9) {
+              score -= 0.9;
+              scratchRisk = true;
+            }
           }
         }
       }
 
+      const distFactor = Math.min(1, (cgLen * 0.45 + bpLen * 0.85) / 2.2);
+      const power = Math.min(0.88, Math.max(0.32, 0.34 + distFactor * 0.45 + (1 - cutDot) * 0.16));
+      const cutDeg = Math.round((Math.acos(Math.max(-1, Math.min(1, cutDot))) * 180) / Math.PI);
+      const entry = {
+        ballId: ball.id,
+        pocketId: pk.id,
+        pocketName: POCKET_NAMES[pk.id] || 'Pocket',
+        cutDeg,
+        score: Number(score.toFixed(2)),
+        scratchRisk,
+        angle: Math.atan2(cZ, cX),
+        power,
+        spin: { x: 0, y: 0 },
+      };
+      playable.push(entry);
+
       if (score > bestScore) {
         bestScore = score;
-        const distFactor = Math.min(1, (cgLen * 0.45 + bpLen * 0.85) / 2.2);
-        const power = Math.min(0.88, Math.max(0.32, 0.34 + distFactor * 0.45 + (1 - cutDot) * 0.16));
-        bestShot = {
-          angle: Math.atan2(cZ, cX),
-          power,
-          spin: { x: 0, y: 0 },
-        };
+        bestShot = entry;
       }
     }
   }
+
+  playable.sort((a, b) => b.score - a.score);
+  const topCandidates = playable.slice(0, 3);
+  const steps = [
+    `Scanning ${targetLabel} × 6 pockets (${totalLines} lines)`,
+    `Filtered ${blockedCount} blocked & ${steepCount} steep-cut paths → ${playable.length} playable`,
+  ];
+  let headline;
 
   // Fallback: hit closest unobstructed legal ball directly (safe legal contact)
   if (!bestShot && candidates.length > 0) {
@@ -501,19 +565,51 @@ export function chooseAIShot({ balls, aiGroup, isBreakShot, difficulty = 'medium
       }
     }
     bestShot = {
+      ballId: closest.id,
+      pocketName: 'Safety contact',
+      cutDeg: 0,
+      score: 0,
+      scratchRisk: false,
       angle: Math.atan2(closest.z - cue.z, closest.x - cue.x),
       power: 0.56,
       spin: { x: 0, y: 0 },
     };
+    headline = `Safety shot → contact #${closest.id}`;
+    steps.push(`No clean pocket line available — playing legal contact on #${closest.id}`);
+    steps.push(`Selected gentle ${Math.round(bestShot.power * 100)}% power to avoid foul`);
+  } else if (bestShot) {
+    headline = `Targeting #${bestShot.ballId} → ${bestShot.pocketName}`;
+    steps.push(`Best line: #${bestShot.ballId} (${bestShot.cutDeg}° cut, score ${bestShot.score.toFixed(2)})`);
+    steps.push(
+      bestShot.scratchRisk
+        ? 'Cue tangent check: slight scratch risk (penalized score)'
+        : 'Cue tangent check: safe — clear of all pockets'
+    );
+    steps.push(`Selected ${Math.round(bestShot.power * 100)}% power (${difficulty} aim precision)`);
+  } else {
+    headline = 'Scanning table';
   }
 
   // Apply difficulty inaccuracy jitter
-  if (bestShot) {
-    const spread = difficulty === 'easy' ? 0.085 : difficulty === 'medium' ? 0.032 : 0.008;
-    const pSpread = difficulty === 'easy' ? 0.22 : difficulty === 'medium' ? 0.10 : 0.04;
-    bestShot.angle += (Math.random() - 0.5) * spread;
-    bestShot.power = Math.min(0.95, Math.max(0.24, bestShot.power + (Math.random() - 0.5) * pSpread));
-  }
+  const outAngle = bestShot ? bestShot.angle : 0;
+  const outPower = bestShot ? bestShot.power : 0.5;
+  const spread = difficulty === 'easy' ? 0.085 : difficulty === 'medium' ? 0.032 : 0.008;
+  const pSpread = difficulty === 'easy' ? 0.22 : difficulty === 'medium' ? 0.10 : 0.04;
 
-  return bestShot || { angle: 0, power: 0.5, spin: { x: 0, y: 0 } };
+  return {
+    angle: outAngle + (Math.random() - 0.5) * spread,
+    power: Math.min(0.95, Math.max(0.24, outPower + (Math.random() - 0.5) * pSpread)),
+    spin: { x: 0, y: 0 },
+    altAngles: topCandidates.map((c) => c.angle),
+    reasoning: {
+      headline,
+      steps,
+      candidates: topCandidates.map((c) => ({
+        ballId: c.ballId,
+        pocketName: c.pocketName,
+        cutDeg: c.cutDeg,
+        score: c.score,
+      })),
+    },
+  };
 }
