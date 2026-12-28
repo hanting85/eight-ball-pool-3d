@@ -428,7 +428,9 @@ window.addEventListener('pointermove', (e) => {
   }
 
   // Only update aim on pointer move if not holding right mouse (orbiting)
+  // and cursor is over the canvas (prevents jerking aim when clicking HUD buttons)
   if (e.buttons === 2) return;
+  if (e.target !== canvas && !game.aimDragging) return;
 
   const pt = poolScene.screenToTable(e.clientX, e.clientY);
   if (!pt) return;

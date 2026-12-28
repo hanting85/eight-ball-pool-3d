@@ -44,7 +44,7 @@ export class PoolScene {
     this.renderer.toneMappingExposure = 1.08;
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.05, 35);
-    this.camera.position.set(-2.55, 1.85, 2.15);
+    this.camera.position.set(-2.68, 2.04, 2.38);
 
     // OrbitControls (used for Free Orbit and right-drag orbiting)
     this.controls = new OrbitControls(this.camera, canvas);
@@ -261,16 +261,16 @@ export class PoolScene {
 
       // Rubber cushion lip (inner face exactly at zInner)
       const cush = new THREE.Mesh(
-        new THREE.BoxGeometry(len, RAIL_HEIGHT * 0.78, CUSHION_WIDTH),
+        new THREE.BoxGeometry(len, RAIL_HEIGHT * 0.90, CUSHION_WIDTH + 0.012),
         cushionMat
       );
-      cush.position.set(cx, RAIL_HEIGHT * 0.39, zInner + signZ * (CUSHION_WIDTH / 2));
+      cush.position.set(cx, RAIL_HEIGHT * 0.45, zInner + signZ * ((CUSHION_WIDTH + 0.012) / 2));
       cush.castShadow = true;
       cush.receiveShadow = true;
       table.add(cush);
 
       // Mahogany top rail
-      const railDepth = RAIL_WIDTH - CUSHION_WIDTH * 0.15;
+      const railDepth = RAIL_WIDTH - CUSHION_WIDTH * 0.15 + 0.012;
       const rail = new THREE.Mesh(
         new THREE.BoxGeometry(len + 0.024, RAIL_HEIGHT, railDepth),
         woodMat
@@ -290,15 +290,15 @@ export class PoolScene {
       const cz = (z1 + z2) / 2;
 
       const cush = new THREE.Mesh(
-        new THREE.BoxGeometry(CUSHION_WIDTH, RAIL_HEIGHT * 0.78, len),
+        new THREE.BoxGeometry(CUSHION_WIDTH + 0.012, RAIL_HEIGHT * 0.90, len),
         cushionMat
       );
-      cush.position.set(xInner + signX * (CUSHION_WIDTH / 2), RAIL_HEIGHT * 0.39, cz);
+      cush.position.set(xInner + signX * ((CUSHION_WIDTH + 0.012) / 2), RAIL_HEIGHT * 0.45, cz);
       cush.castShadow = true;
       cush.receiveShadow = true;
       table.add(cush);
 
-      const railDepth = RAIL_WIDTH - CUSHION_WIDTH * 0.15;
+      const railDepth = RAIL_WIDTH - CUSHION_WIDTH * 0.15 + 0.012;
       const rail = new THREE.Mesh(
         new THREE.BoxGeometry(railDepth, RAIL_HEIGHT, len + 0.024),
         woodMat
@@ -352,13 +352,18 @@ export class PoolScene {
       well.position.set(pk.x, 0.0018, pk.z);
       table.add(well);
 
-      // Raised leather collar around outside half of pocket
+      // Raised leather collar wrapping ONLY the outer half of each pocket
       const rim = new THREE.Mesh(
-        new THREE.TorusGeometry(pk.rimR + 0.01, 0.018, 12, 24),
+        new THREE.TorusGeometry(pk.rimR + 0.008, 0.017, 12, 20, Math.PI * 1.05),
         leatherMat
       );
       rim.rotation.x = Math.PI / 2;
-      rim.position.set(pk.x, RAIL_HEIGHT * 0.65, pk.z);
+      if (pk.isSide) {
+        rim.rotation.z = pk.z < 0 ? Math.PI : 0;
+      } else {
+        rim.rotation.z = Math.atan2(-pk.x, pk.z);
+      }
+      rim.position.set(pk.x, RAIL_HEIGHT * 0.68, pk.z);
       table.add(rim);
 
       // Brass corner / side pocket plate wrapping outer frame
@@ -832,8 +837,8 @@ export class PoolScene {
       this.camDesiredTarget.set(0, 0, 0);
       this.camLerp = 1.0;
     } else if (preset === 'broadcast') {
-      this.camDesiredPos.set(-2.35, 1.78, 1.98);
-      this.camDesiredTarget.set(0.05, 0.0, 0);
+      this.camDesiredPos.set(-2.68, 2.04, 2.38);
+      this.camDesiredTarget.set(0.04, 0.0, 0);
       this.camLerp = 1.0;
     } else if (preset === 'cue' && cueBall && !cueBall.pocketed) {
       const dist = 1.15;
