@@ -91,10 +91,12 @@ export class PoolScene {
       canvas,
       antialias: true,
       powerPreference: 'high-performance',
+      stencil: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Capped pixel ratio for crisp visuals + silky 60 FPS on Intel Iris Xe laptop GPUs
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
 
@@ -200,12 +202,12 @@ export class PoolScene {
     mainSpot.position.set(0.0, 2.38, 0.12);
     mainSpot.target.position.set(0, 0, 0);
     mainSpot.castShadow = true;
-    mainSpot.shadow.mapSize.set(2048, 2048);
+    mainSpot.shadow.mapSize.set(1024, 1024);
     mainSpot.shadow.camera.near = 0.8;
     mainSpot.shadow.camera.far = 5.5;
-    mainSpot.shadow.bias = -0.00018;
+    mainSpot.shadow.bias = -0.00025;
     mainSpot.shadow.normalBias = 0.022;
-    mainSpot.shadow.radius = 2.8;
+    mainSpot.shadow.radius = 2.0;
     this.scene.add(mainSpot);
     this.scene.add(mainSpot.target);
 
@@ -380,27 +382,21 @@ export class PoolScene {
   _buildTable() {
     const table = new THREE.Group();
 
-    const feltMat = new THREE.MeshPhysicalMaterial({
+    const feltMat = new THREE.MeshStandardMaterial({
       map: this.feltTexSet.map,
       bumpMap: this.feltTexSet.bumpMap,
-      bumpScale: 0.0022,
+      bumpScale: 0.0020,
       roughnessMap: this.feltTexSet.roughnessMap,
       roughness: 0.90,
       metalness: 0.0,
-      sheen: 0.34,
-      sheenRoughness: 0.88,
-      sheenColor: new THREE.Color('#5fb2d6'),
     });
 
-    const cushionMat = new THREE.MeshPhysicalMaterial({
+    const cushionMat = new THREE.MeshStandardMaterial({
       map: this.cushionTexSet.map,
       bumpMap: this.cushionTexSet.bumpMap,
-      bumpScale: 0.0022,
+      bumpScale: 0.0020,
       roughness: 0.88,
       metalness: 0.0,
-      sheen: 0.34,
-      sheenRoughness: 0.86,
-      sheenColor: new THREE.Color('#56a9cc'),
     });
 
     const facingMat = new THREE.MeshStandardMaterial({
@@ -409,15 +405,13 @@ export class PoolScene {
       metalness: 0.05,
     });
 
-    const woodMat = new THREE.MeshPhysicalMaterial({
+    const woodMat = new THREE.MeshStandardMaterial({
       map: this.woodTexSet.map,
       bumpMap: this.woodTexSet.bumpMap,
-      bumpScale: 0.0034,
+      bumpScale: 0.0032,
       roughnessMap: this.woodTexSet.roughnessMap,
-      roughness: 0.62,
-      metalness: 0.02,
-      clearcoat: 0.18,
-      clearcoatRoughness: 0.36,
+      roughness: 0.56,
+      metalness: 0.04,
     });
 
     const slateTrimMat = new THREE.MeshStandardMaterial({
@@ -450,14 +444,10 @@ export class PoolScene {
     });
 
     // Mother-of-pearl iridescent diamond sight + dark routed bezel
-    const pearlMat = new THREE.MeshPhysicalMaterial({
+    const pearlMat = new THREE.MeshStandardMaterial({
       map: createDiamondInlayTexture(),
-      roughness: 0.14,
-      metalness: 0.12,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.07,
-      iridescence: 0.65,
-      iridescenceIOR: 1.4,
+      roughness: 0.18,
+      metalness: 0.25,
     });
     const bezelMat = new THREE.MeshStandardMaterial({ color: '#1b1110', roughness: 0.7 });
 
@@ -1467,7 +1457,7 @@ export class PoolScene {
   }
 
   _buildBalls() {
-    const geo = new THREE.SphereGeometry(BALL_R, 44, 30);
+    const geo = new THREE.SphereGeometry(BALL_R, 30, 20);
     const shadowGeo = new THREE.PlaneGeometry(BALL_D * 1.52, BALL_D * 1.52);
     shadowGeo.rotateX(-Math.PI / 2);
     const shadowMat = new THREE.MeshBasicMaterial({

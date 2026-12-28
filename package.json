@@ -3,16 +3,21 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "main": "electron/main.cjs",
   "description": "3D 8-Ball Pool game built with Three.js",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "desktop": "vite build && electron .",
+    "desktop:build": "vite build && electron-packager . EightBallPool --platform=win32 --arch=x64 --out=release --overwrite --ignore=\"^/(src|release|node_modules|index\\.html|vite\\.config\\.js|README\\.md|\\.git)\""
   },
   "dependencies": {
     "three": "^0.172.0"
   },
   "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2",
     "vite": "^6.0.0"
   }
 }
