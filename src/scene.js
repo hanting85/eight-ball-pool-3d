@@ -195,8 +195,9 @@ export class PoolScene {
     mainSpot.shadow.mapSize.set(2048, 2048);
     mainSpot.shadow.camera.near = 0.8;
     mainSpot.shadow.camera.far = 5.5;
-    mainSpot.shadow.bias = -0.0004;
-    mainSpot.shadow.radius = 2.6;
+    mainSpot.shadow.bias = -0.00018;
+    mainSpot.shadow.normalBias = 0.022;
+    mainSpot.shadow.radius = 2.8;
     this.scene.add(mainSpot);
     this.scene.add(mainSpot.target);
 
@@ -513,7 +514,8 @@ export class PoolScene {
     const bedGeo = extrudeXZ(bedShape, -0.022, 0.0);
     // Planar UVs aligned 1:1 to PLAY_W x PLAY_H so headstring & foot-spot sticker are EXACT!
     applyPlanarXZUVs(bedGeo, -HALF_W, HALF_W, -HALF_H, HALF_H);
-    const feltMesh = new THREE.Mesh(bedGeo, feltMat);
+    // Material array: [top/bottom felt, vertical edge dark slate] -> NO blue felt peeking under chrome!
+    const feltMesh = new THREE.Mesh(bedGeo, [feltMat, slateTrimMat]);
     feltMesh.receiveShadow = true;
     table.add(feltMesh);
 
@@ -567,20 +569,18 @@ export class PoolScene {
     // -------------------------------------------------------------------------
     // 3. MITERED K-66 CUSHIONS WITH ANGLED POCKET JAWS + BLACK RUBBER FACINGS!
     // -------------------------------------------------------------------------
-    const ch = RAIL_HEIGHT * 0.84;
+    const ch = RAIL_HEIGHT - 0.003; // Flush with beveled cherry-mahogany rail top (no sunken shadow trench!)
     const noseY = BALL_R * 1.26; // regulation nose height (~0.63 * BALL_D)
 
     // Build a trapezoid cushion quad in XZ plane extruded vertically, sloping from nose to back,
-    // with angled pocket-facing caps!
+    // with EXACT 5-point K-66 angled pocket-facing caps (zero protruding black flags!)
     const buildMiteredCushionX = (xStart, xEnd, zNose, signZ, jawStartAng, jawEndAng) => {
-      const zBack = zNose + signZ * CUSHION_WIDTH;
-      // Offset back endpoints outward into the pocket opening so pocket jaws flare realistically!
+      const zBack = zNose + signZ * (CUSHION_WIDTH + 0.005); // tucked cleanly into cherry rail!
       const xStartBack = xStart - jawStartAng;
       const xEndBack = xEnd + jawEndAng;
 
-      // Shape built as horizontal beveled wedge via custom BufferGeometry for EXACT sloped K-66 nose + angled ends!
-      const topZ = zNose + signZ * 0.006;
-      const botZ = zNose + signZ * 0.022;
+      const topZ = zNose + signZ * 0.004;
+      const botZ = zNose + signZ * 0.017;
       const positions = [];
       const uvs = [];
       const pushQuad = (a, b, c, d, uScale = 1) => {
@@ -601,54 +601,34 @@ export class PoolScene {
 
       const uLen = Math.abs(xEnd - xStart) * 1.6;
       if (signZ < 0) {
-        // Top rail (facing +Z)
-        pushQuad(L_topB, R_topB, R_top, L_top, uLen); // top bevel
-        pushQuad(L_top, R_top, R_nose, L_nose, uLen); // upper face
-        pushQuad(L_nose, R_nose, R_bot, L_bot, uLen); // lower sloped undercut
-        pushQuad(L_botB, L_topB, L_top, L_nose, 0.25); // left jaw (upper)
-        pushQuad(L_botB, L_nose, L_bot, L_bot, 0.25); // left jaw (lower)
-        pushQuad(R_topB, R_botB, R_nose, R_top, 0.25); // right jaw (upper)
-        pushQuad(R_nose, R_botB, R_bot, R_bot, 0.25); // right jaw (lower)
+        // Top rail (facing +Z, top +Y) — exact right-hand outward winding!
+        pushQuad(L_top, R_top, R_topB, L_topB, uLen);
+        pushQuad(L_nose, R_nose, R_top, L_top, uLen);
+        pushQuad(L_bot, R_bot, R_nose, L_nose, uLen);
       } else {
-        // Bottom rail (facing -Z)
-        pushQuad(R_topB, L_topB, L_top, R_top, uLen);
-        pushQuad(R_top, L_top, L_nose, R_nose, uLen);
-        pushQuad(R_nose, L_nose, L_bot, R_bot, uLen);
-        pushQuad(L_topB, L_botB, L_nose, L_top, 0.25);
-        pushQuad(L_nose, L_botB, L_bot, L_bot, 0.25);
-        pushQuad(R_botB, R_topB, R_top, R_nose, 0.25);
-        pushQuad(R_botB, R_nose, R_bot, R_bot, 0.25);
+        // Bottom rail (facing -Z, top +Y) — exact right-hand outward winding!
+        pushQuad(R_top, L_top, L_topB, R_topB, uLen);
+        pushQuad(R_nose, L_nose, L_top, R_top, uLen);
+        pushQuad(R_bot, L_bot, L_nose, R_nose, uLen);
       }
 
+      // Slight double-sided material safety + crisp outward normals
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       geo.computeVertexNormals();
       const mesh = new THREE.Mesh(geo, cushionMat);
       mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.receiveShadow = false;
       table.add(mesh);
 
-      // Thin black leather/rubber pocket facing strips glued cleanly to each angled jaw end!
-      const addFacing = (pNose, pBack, pBot) => {
-        const shapePts = [
-          [pNose[0], 0.002, pNose[2]],
-          [pBack[0], 0.002, pBack[2]],
-          [pBack[0], ch, pBack[2]],
-          [pNose[0], ch, pNose[2]],
+      // EXACT K-66 sloped pocket-jaw leather facing cap (ZERO rectangular stick-up!)
+      const addFacing = (pBot, pBotB, pTopB, pTop, pNose) => {
+        const fPos = [
+          ...pBot, ...pBotB, ...pTopB,
+          ...pBot, ...pTopB, ...pTop,
+          ...pBot, ...pTop, ...pNose,
         ];
-        const fPos = [];
-        const dx = pBack[0] - pNose[0];
-        const dz = pBack[2] - pNose[2];
-        const fl = Math.hypot(dx, dz) || 1;
-        const eps = 0.0022;
-        const nx = (xStart < xEnd ? (pNose[0] === xStart ? -dz : dz) : 0) / fl;
-        const dir = pNose[0] === xStart ? -1 : 1;
-        // Shift slightly outward along jaw normal so zero z-fighting
-        const outX = dir * (Math.abs(dz) / fl) * eps;
-        const outZ = signZ * (Math.abs(dx) / fl) * eps * 0.25;
-        const s0 = shapePts.map((v) => [v[0] + outX, v[1], v[2] + outZ]);
-        fPos.push(...s0[0], ...s0[1], ...s0[2], ...s0[0], ...s0[2], ...s0[3]);
         const fGeo = new THREE.BufferGeometry();
         fGeo.setAttribute('position', new THREE.Float32BufferAttribute(fPos, 3));
         fGeo.computeVertexNormals();
@@ -656,16 +636,16 @@ export class PoolScene {
         fm.material.side = THREE.DoubleSide;
         table.add(fm);
       };
-      addFacing(L_nose, L_topB, L_bot);
-      addFacing(R_nose, R_topB, R_bot);
+      addFacing(L_bot, L_botB, L_topB, L_top, L_nose);
+      addFacing(R_bot, R_botB, R_topB, R_top, R_nose);
     };
 
     const buildMiteredCushionZ = (zStart, zEnd, xNose, signX, jawStartAng, jawEndAng) => {
-      const xBack = xNose + signX * CUSHION_WIDTH;
+      const xBack = xNose + signX * (CUSHION_WIDTH + 0.005); // tucked cleanly into cherry rail!
       const zStartBack = zStart - jawStartAng;
       const zEndBack = zEnd + jawEndAng;
-      const topX = xNose + signX * 0.006;
-      const botX = xNose + signX * 0.022;
+      const topX = xNose + signX * 0.004;
+      const botX = xNose + signX * 0.017;
       const positions = [];
       const uvs = [];
       const pushQuad = (a, b, c, d, uScale = 1) => {
@@ -686,49 +666,33 @@ export class PoolScene {
 
       const uLen = Math.abs(zEnd - zStart) * 1.6;
       if (signX > 0) {
-        // Right rail (facing -X)
-        pushQuad(T_topB, B_topB, B_top, T_top, uLen);
-        pushQuad(T_top, B_top, B_nose, T_nose, uLen);
-        pushQuad(T_nose, B_nose, B_bot, T_bot, uLen);
-        pushQuad(T_botB, T_topB, T_top, T_nose, 0.25);
-        pushQuad(T_botB, T_nose, T_bot, T_bot, 0.25);
-        pushQuad(B_topB, B_botB, B_nose, B_top, 0.25);
-        pushQuad(B_nose, B_botB, B_bot, B_bot, 0.25);
+        // Right rail (facing -X, top +Y) — exact right-hand outward winding!
+        pushQuad(T_top, B_top, B_topB, T_topB, uLen);
+        pushQuad(T_nose, B_nose, B_top, T_top, uLen);
+        pushQuad(T_bot, B_bot, B_nose, T_nose, uLen);
       } else {
-        // Left rail (facing +X)
-        pushQuad(B_topB, T_topB, T_top, B_top, uLen);
-        pushQuad(B_top, T_top, T_nose, B_nose, uLen);
-        pushQuad(B_nose, T_nose, T_bot, B_bot, uLen);
-        pushQuad(T_topB, T_botB, T_nose, T_top, 0.25);
-        pushQuad(T_nose, T_botB, T_bot, T_bot, 0.25);
-        pushQuad(B_botB, B_topB, B_top, B_nose, 0.25);
-        pushQuad(B_botB, B_nose, B_bot, B_bot, 0.25);
+        // Left rail (facing +X, top +Y) — exact right-hand outward winding!
+        pushQuad(B_top, T_top, T_topB, B_topB, uLen);
+        pushQuad(B_nose, T_nose, T_top, B_top, uLen);
+        pushQuad(B_bot, T_bot, T_nose, B_nose, uLen);
       }
 
+      // Slight double-sided material safety + crisp outward normals
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       geo.computeVertexNormals();
       const mesh = new THREE.Mesh(geo, cushionMat);
       mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.receiveShadow = false;
       table.add(mesh);
 
-      const addFacing = (pNose, pBack) => {
-        const dx = pBack[0] - pNose[0];
-        const dz = pBack[2] - pNose[2];
-        const fl = Math.hypot(dx, dz) || 1;
-        const eps = 0.0022;
-        const dir = pNose[2] === zStart ? -1 : 1;
-        const outZ = dir * (Math.abs(dx) / fl) * eps;
-        const outX = signX * (Math.abs(dz) / fl) * eps * 0.25;
-        const s0 = [
-          [pNose[0] + outX, 0.002, pNose[2] + outZ],
-          [pBack[0] + outX, 0.002, pBack[2] + outZ],
-          [pBack[0] + outX, ch, pBack[2] + outZ],
-          [pNose[0] + outX, ch, pNose[2] + outZ],
+      const addFacing = (pBot, pBotB, pTopB, pTop, pNose) => {
+        const fPos = [
+          ...pBot, ...pBotB, ...pTopB,
+          ...pBot, ...pTopB, ...pTop,
+          ...pBot, ...pTop, ...pNose,
         ];
-        const fPos = [...s0[0], ...s0[1], ...s0[2], ...s0[0], ...s0[2], ...s0[3]];
         const fGeo = new THREE.BufferGeometry();
         fGeo.setAttribute('position', new THREE.Float32BufferAttribute(fPos, 3));
         fGeo.computeVertexNormals();
@@ -736,8 +700,8 @@ export class PoolScene {
         fm.material.side = THREE.DoubleSide;
         table.add(fm);
       };
-      addFacing(T_nose, T_topB);
-      addFacing(B_nose, B_topB);
+      addFacing(T_bot, T_botB, T_topB, T_top, T_nose);
+      addFacing(B_bot, B_botB, B_topB, B_top, B_nose);
     };
 
     // Build all 6 cushions with authentic tournament pocket jaw flares!
@@ -750,12 +714,32 @@ export class PoolScene {
     buildMiteredCushionZ(-HALF_H + CORNER_GAP, HALF_H - CORNER_GAP, -HALF_W, -1, CORNER_FLARE, CORNER_FLARE);
     buildMiteredCushionZ(-HALF_H + CORNER_GAP, HALF_H - CORNER_GAP, HALF_W, 1, CORNER_FLARE, CORNER_FLARE);
 
+    // 4. BEVELED CHERRY-MAHOGANY TOP RAILS (clean box-triplanar UVs, zero shadow-edge acne!)
     // -------------------------------------------------------------------------
-    // 4. BEVELED AMERICAN WALNUT TOP RAILS (normalized world-unit UVs!)
-    // -------------------------------------------------------------------------
+    const applyRailWoodUVs = (geo, swapAxes = false) => {
+      const pos = geo.attributes.position;
+      const nrm = geo.attributes.normal;
+      const uvs = new Float32Array(pos.count * 2);
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        const ny = Math.abs(nrm.getY(i));
+        if (ny > 0.5) {
+          uvs[i * 2] = swapAxes ? (z + 1.6) / 2.2 : (x + 1.6) / 2.2;
+          uvs[i * 2 + 1] = swapAxes ? (x + 1.6) / 2.2 : (z + 1.6) / 2.2;
+        } else {
+          // Smooth side/bevel projection (eliminates smeared dark vertical stripes!)
+          uvs[i * 2] = swapAxes ? (z + 1.6) / 2.2 : (x + 1.6) / 2.2;
+          uvs[i * 2 + 1] = (y + 0.5) / 0.8;
+        }
+      }
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    };
+
     const addWoodRailX = (x1, x2, signZ) => {
       const s = new THREE.Shape();
-      const zIn = signZ * railInnerBackZ;
+      const zIn = signZ * (railInnerBackZ - 0.002);
       const zOut = signZ * Z_OUT;
       s.moveTo(x1, Math.min(zIn, zOut));
       s.lineTo(x2, Math.min(zIn, zOut));
@@ -763,22 +747,22 @@ export class PoolScene {
       s.lineTo(x1, Math.max(zIn, zOut));
       s.closePath();
 
-      const geo = extrudeXZ(s, 0.0, RAIL_HEIGHT - 0.006, {
-        thickness: 0.006,
-        size: 0.005,
-        segments: 3,
+      const geo = extrudeXZ(s, 0.0, RAIL_HEIGHT - 0.003, {
+        thickness: 0.003,
+        size: 0.003,
+        segments: 4,
       });
-      // Normalized planar UVs so wood grain runs cleanly along length with zero stretching
-      applyPlanarXZUVs(geo, -1.6, 1.6, -1.6, 1.6);
+      geo.computeVertexNormals();
+      applyRailWoodUVs(geo, false);
       const rail = new THREE.Mesh(geo, woodMat);
       rail.castShadow = true;
-      rail.receiveShadow = true;
+      rail.receiveShadow = false;
       table.add(rail);
     };
 
     const addWoodRailZ = (z1, z2, signX) => {
       const s = new THREE.Shape();
-      const xIn = signX * railInnerBackX;
+      const xIn = signX * (railInnerBackX - 0.002);
       const xOut = signX * X_OUT;
       s.moveTo(Math.min(xIn, xOut), z1);
       s.lineTo(Math.max(xIn, xOut), z1);
@@ -786,22 +770,16 @@ export class PoolScene {
       s.lineTo(Math.min(xIn, xOut), z2);
       s.closePath();
 
-      const geo = extrudeXZ(s, 0.0, RAIL_HEIGHT - 0.006, {
-        thickness: 0.006,
-        size: 0.005,
-        segments: 3,
+      const geo = extrudeXZ(s, 0.0, RAIL_HEIGHT - 0.003, {
+        thickness: 0.003,
+        size: 0.003,
+        segments: 4,
       });
-      // Swap UV axes slightly so grain runs lengthwise along short rails too!
-      const pos = geo.attributes.position;
-      const uvs = new Float32Array(pos.count * 2);
-      for (let i = 0; i < pos.count; i++) {
-        uvs[i * 2] = (pos.getZ(i) + 1.6) / 3.2;
-        uvs[i * 2 + 1] = (pos.getX(i) + 1.6) / 3.2;
-      }
-      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      geo.computeVertexNormals();
+      applyRailWoodUVs(geo, true);
       const rail = new THREE.Mesh(geo, woodMat);
       rail.castShadow = true;
-      rail.receiveShadow = true;
+      rail.receiveShadow = false;
       table.add(rail);
     };
 
@@ -857,12 +835,12 @@ export class PoolScene {
     const innerCupMat = new THREE.MeshBasicMaterial({ color: '#050608', side: THREE.DoubleSide });
 
     for (const pk of POCKETS) {
-      // Deep solid enclosed black drop-well cylinder (zero floor/rug/trim bleed from ANY angle!)
+      // Deep solid enclosed black drop-well cylinder STRICTLY BELOW y = 0 (zero black drum poking onto felt!)
       const wellWall = new THREE.Mesh(
-        new THREE.CylinderGeometry(pk.rimR + 0.002, pk.rimR * 0.90, 0.082, 32, 1, true),
+        new THREE.CylinderGeometry(pk.rimR + 0.001, pk.rimR * 0.90, 0.068, 32, 1, true),
         innerCupMat
       );
-      wellWall.position.set(pk.x, -0.038, pk.z);
+      wellWall.position.set(pk.x, -0.036, pk.z);
       table.add(wellWall);
 
       // Seated at y = -0.068 (strictly ABOVE skirtTrim at -0.091 so every pocket looks deep pitch-black!)
@@ -872,20 +850,10 @@ export class PoolScene {
       table.add(bottomWell);
 
       // Subtle black inner throat wall ONLY along the outer arc rising inside the chrome casting
-      const arcR = pk.rimR + 0.001;
+      const arcR = pk.rimR + 0.0005;
       const throatH = RAIL_HEIGHT - 0.002;
       if (pk.isSide) {
         const sZ = Math.sign(pk.z);
-        const startA = sZ > 0 ? Math.PI : 0;
-        const arcWall = new THREE.Mesh(
-          new THREE.CylinderGeometry(arcR, arcR, throatH, 24, 1, true, -Math.PI / 2 + startA, Math.PI),
-          leatherMat
-        );
-        arcWall.material.side = THREE.DoubleSide;
-        arcWall.position.set(pk.x, throatH / 2, pk.z);
-        table.add(arcWall);
-
-        // Clean solid brushed-chrome side bridge wrapping around the outer arc (NO holes.push!)
         const hw = sideRailEndX + 0.006;
         const zIn = sZ * railInnerBackZ;
         const zOut = sZ * (Z_OUT + 0.012);
@@ -894,6 +862,33 @@ export class PoolScene {
         const dz = zIn - pk.z;
         const dxHit = Math.sqrt(Math.max(0.0001, rCast * rCast - dz * dz));
 
+        // Clean exact outer-semicircle vertical leather ribbon (NO protruding drum!)
+        const aLeft = Math.atan2(zIn - pk.z, -dxHit);
+        const aRight = Math.atan2(zIn - pk.z, dxHit);
+        let span = aRight - aLeft;
+        while (span < 0) span += Math.PI * 2;
+        const midS = aLeft + span * 0.5;
+        const sideArcSpan = (Math.sin(midS) * sZ > 0) ? span : -(Math.PI * 2 - span);
+        const segs = 22;
+        const tPos = [];
+        for (let i = 0; i < segs; i++) {
+          const t0 = aLeft + (sideArcSpan * i) / segs;
+          const t1 = aLeft + (sideArcSpan * (i + 1)) / segs;
+          const x0 = pk.x + Math.cos(t0) * arcR;
+          const z0 = pk.z + Math.sin(t0) * arcR;
+          const x1 = pk.x + Math.cos(t1) * arcR;
+          const z1 = pk.z + Math.sin(t1) * arcR;
+          tPos.push(x0, -0.02, z0, x1, -0.02, z1, x1, throatH, z1);
+          tPos.push(x0, -0.02, z0, x1, throatH, z1, x0, throatH, z0);
+        }
+        const tGeo = new THREE.BufferGeometry();
+        tGeo.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
+        tGeo.computeVertexNormals();
+        const throatMesh = new THREE.Mesh(tGeo, leatherMat);
+        throatMesh.material.side = THREE.DoubleSide;
+        table.add(throatMesh);
+
+        // Clean solid brushed-chrome side bridge wrapping around the outer arc (NO holes.push!)
         const sShape = new THREE.Shape();
         if (sZ > 0) {
           sShape.moveTo(-hw, zIn);
@@ -1004,14 +999,14 @@ export class PoolScene {
         cShape.closePath();
 
         const cGeo = extrudeXZ(cShape, 0.001, RAIL_HEIGHT - 0.003, {
-          thickness: 0.004,
-          size: 0.003,
+          thickness: 0.003,
+          size: 0.0025,
           segments: 3,
           curveSegments: 28,
         });
         const casting = new THREE.Mesh(cGeo, bronzeCastingMat);
         casting.castShadow = true;
-        casting.receiveShadow = true;
+        casting.receiveShadow = false;
         table.add(casting);
 
         // Two subtle flush countersunk fasteners

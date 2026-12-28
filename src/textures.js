@@ -80,8 +80,9 @@ export function createFeltTextures() {
       const dx = (nx - 0.5) * 1.1;
       const dy = (ny - 0.5) * 1.0;
       const radial = Math.max(0, 1 - Math.hypot(dx, dy) * 0.92);
-      const railAO = Math.min(1, Math.min(edgeX * 26, edgeY * 14));
-      const ao = 0.72 + 0.28 * Math.pow(railAO, 0.55);
+      // Subtle cushion overhang AO (smooth gentle shading, no heavy dark trench edge!)
+      const railAO = Math.min(1, Math.min(edgeX * 32, edgeY * 18));
+      const ao = 0.86 + 0.14 * Math.pow(railAO, 0.5);
 
       // Fine worsted diagonal twill weave + subtle macro nap blotchiness
       const twill = ((x + y * 2) % 4 === 0 ? 1 : -1) * 0.5 + ((x * 2 - y) % 5 === 0 ? 0.35 : -0.35);
