@@ -44,6 +44,7 @@
             <button data-cam="cue" class="cam-btn" title="Cue aim view (3)">Cue</button>
             <button data-cam="orbit" class="cam-btn" title="Free orbit (4)">Orbit</button>
           </div>
+          <button id="btn-history" class="action-btn" title="Story, Sessions & Replays (Local DB)">Story / DB</button>
           <button id="btn-mute" class="icon-btn" title="Toggle Sound">🔊</button>
           <button id="btn-new" class="action-btn" title="Menu / New Rack">New Game</button>
         </div>
@@ -103,6 +104,45 @@
           <div class="chute-balls" id="chute-balls"></div>
         </div>
       </div>
+
+      <!-- Live 3D Replay Transport Bar -->
+      <div id="replay-bar" class="replay-bar hidden">
+        <div class="replay-badge">REPLAY</div>
+        <span id="replay-label" class="replay-label">Shot 1 / 1</span>
+        <div class="replay-controls">
+          <button id="rep-prev" class="tiny-btn" title="Previous shot">⏮</button>
+          <button id="rep-play" class="tiny-btn" title="Play / Pause">⏸</button>
+          <button id="rep-next" class="tiny-btn" title="Next shot">⏭</button>
+          <button id="rep-speed" class="tiny-btn" title="Playback speed">1×</button>
+          <button id="rep-exit" class="tiny-btn danger" title="Exit replay">Exit</button>
+        </div>
+      </div>
+
+      <!-- Local DB Modal: Story Campaign, Session Previews & Replays, Profile/Backup -->
+      <div id="db-modal" class="overlay hidden">
+        <div class="db-card">
+          <div class="db-header">
+            <div>
+              <div class="modal-badge">LOCAL DATABASE · INDEXEDDB</div>
+              <h2 id="db-title">Story &amp; Match History</h2>
+            </div>
+            <button id="btn-db-close" class="icon-btn" title="Close">✕</button>
+          </div>
+
+          <div class="db-tabs">
+            <button class="db-tab active" data-tab="story">Story</button>
+            <button class="db-tab" data-tab="sessions">Sessions &amp; Replays</button>
+            <button class="db-tab" data-tab="profile">Profile &amp; Backup</button>
+          </div>
+
+          <div class="db-body">
+            <section id="tab-story" class="db-pane active"></section>
+            <section id="tab-sessions" class="db-pane"></section>
+            <section id="tab-profile" class="db-pane"></section>
+          </div>
+        </div>
+      </div>
+      <input type="file" id="db-import-input" accept="application/json" style="display:none" />
 
       <!-- Start / Game Over Overlay -->
       <div id="overlay" class="overlay">

@@ -15,6 +15,21 @@ import {
   isValidCuePlacement,
 } from './rules.js';
 import { PoolScene } from './scene.js';
+import {
+  appendReplayShot,
+  captureCanvasPreview,
+  clearAllData,
+  createSession,
+  deleteSession,
+  exportDatabaseJSON,
+  finishSession,
+  getProfile,
+  getReplay,
+  importDatabaseJSON,
+  listSessions,
+  saveProfile,
+} from './db.js';
+import { STORY_CHAPTERS, computeChapterStars } from './story.js';
 
 // ---- DOM references ----
 const canvas = document.getElementById('game-canvas');
@@ -44,9 +59,26 @@ const powerFill = document.getElementById('power-fill');
 const powerHandle = document.getElementById('power-handle');
 const powerPct = document.getElementById('power-pct');
 
+const btnHistory = document.getElementById('btn-history');
 const btnMute = document.getElementById('btn-mute');
 const btnNew = document.getElementById('btn-new');
 const camBtns = Array.from(document.querySelectorAll('.cam-btn'));
+
+const dbModal = document.getElementById('db-modal');
+const btnDbClose = document.getElementById('btn-db-close');
+const dbTabs = Array.from(document.querySelectorAll('.db-tab'));
+const tabStory = document.getElementById('tab-story');
+const tabSessions = document.getElementById('tab-sessions');
+const tabProfile = document.getElementById('tab-profile');
+const dbImportInput = document.getElementById('db-import-input');
+
+const replayBar = document.getElementById('replay-bar');
+const replayLabel = document.getElementById('replay-label');
+const repPrev = document.getElementById('rep-prev');
+const repPlay = document.getElementById('rep-play');
+const repNext = document.getElementById('rep-next');
+const repSpeed = document.getElementById('rep-speed');
+const repExit = document.getElementById('rep-exit');
 
 const overlay = document.getElementById('overlay');
 const modalBadge = document.getElementById('modal-badge');
@@ -83,7 +115,61 @@ const game = {
   spaceCharging: false,
   spaceChargeDir: 1,
   aimDragging: false,
+  // Local DB, Story & Replay state
+  profile: null,
+  sessionId: null,
+  activeStoryChapter: null,
+  playerFouls: 0,
+  playerPocketed: 0,
+  shotCounter: 0,
+  recordingShot: null,
+  recordTick: 0,
+  replay: {
+    active: false,
+    shots: [],
+    shotIdx: 0,
+    frameIdx: 0,
+    timer: 0,
+    paused: false,
+    speed: 1,
+    sessionTitle: '',
+  },
 };
+
+function snapshotBalls() {
+  return game.balls.map((b) => [
+    b.id,
+    Number(b.x.toFixed(4)),
+    Number(b.z.toFixed(4)),
+    Number(b.y.toFixed(4)),
+    b.pocketed ? 1 : 0,
+    Number(b.dropProgress.toFixed(2)),
+  ]);
+}
+
+function applyBallSnapshot(snap) {
+  if (!Array.isArray(snap)) return;
+  for (const row of snap) {
+    const [id, x, z, y, pock, drop] = row;
+    const b = game.balls.find((item) => item.id === id);
+    if (!b) continue;
+    b.x = x;
+    b.z = z;
+    b.y = y;
+    b.vx = 0;
+    b.vz = 0;
+    b.pocketed = Boolean(pock);
+    b.dropProgress = drop ?? (pock ? 1 : 0);
+  }
+  poolScene.syncBalls(game.balls, 0);
+}
+
+// Initialize local IndexedDB profile quietly
+getProfile()
+  .then((p) => {
+    game.profile = p;
+  })
+  .catch(() => {});
 
 let toastTimer = null;
 let aiPanelHideTimer = null;
@@ -140,7 +226,7 @@ function getCueBall() {
   return game.balls.find((b) => b.id === 0);
 }
 
-function initRack() {
+function initRack(recordSession = true) {
   const positions = createRackPositions();
   game.balls = positions.map((p) => ({
     id: p.id,
@@ -174,6 +260,12 @@ function initRack() {
   game.aiPlan = null;
   game.aiTimer = 0;
   game.phase = 'AIMING';
+  game.playerFouls = 0;
+  game.playerPocketed = 0;
+  game.shotCounter = 0;
+  game.recordingShot = null;
+  game.recordTick = 0;
+  exitReplay(false);
 
   poolScene.resetBallRotations();
   poolScene.syncBalls(game.balls, 0);
@@ -181,7 +273,31 @@ function initRack() {
   updateSpinUI();
   updatePowerUI(0);
   updateHUD();
-  showToast('Your break! Aim and pull the power bar or hold Space.');
+
+  // Start a new local DB session record with a real WebGL thumbnail preview
+  const storyCh = game.activeStoryChapter;
+  const startMsg = storyCh
+    ? `Ch. ${storyCh.number}: ${storyCh.title} — vs ${storyCh.opponent}!`
+    : 'Your break! Aim and pull the power bar or hold Space.';
+  showToast(startMsg);
+
+  if (recordSession) {
+    poolScene.render();
+    const preview = captureCanvasPreview(canvas);
+    createSession({
+      mode: game.mode,
+      difficulty: game.difficulty,
+      storyChapterId: storyCh ? storyCh.id : null,
+      storyTitle: storyCh ? `Ch.${storyCh.number} · ${storyCh.title}` : null,
+      preview,
+    })
+      .then((sess) => {
+        game.sessionId = sess.id;
+      })
+      .catch(() => {});
+  } else {
+    game.sessionId = null;
+  }
 }
 
 function updateHUD() {
@@ -280,12 +396,15 @@ function isAimingAtFoulBall(prediction) {
   return tGroup !== g;
 }
 
-function executeShot(power, spin = game.spin) {
+function executeShot(power, spin = game.spin, aiReasoning = null) {
   const cue = getCueBall();
   if (!cue || cue.pocketed) return;
   const p = Math.max(0.06, Math.min(1, power));
 
   audio.unlock();
+  const shooter = game.currentPlayer;
+  const wasBreak = game.isBreakShot;
+  const beforeSnap = snapshotBalls();
   game.phase = 'STRIKING';
   const angle = game.aimAngle;
   updatePowerUI(0);
@@ -307,6 +426,20 @@ function executeShot(power, spin = game.spin) {
     cue.postHitTimer = 0;
 
     game.shotLog = createShotLog();
+    game.shotCounter += 1;
+    game.recordTick = 0;
+    game.recordingShot = {
+      n: game.shotCounter,
+      player: shooter,
+      ts: Date.now(),
+      angle: Number(angle.toFixed(4)),
+      power: Number(p.toFixed(3)),
+      spin: { x: Number(spin.x.toFixed(2)), y: Number(spin.y.toFixed(2)) },
+      isBreak: wasBreak,
+      aiReasoning: aiReasoning || null,
+      before: beforeSnap,
+      frames: [],
+    };
     game.power = 0;
     game.phase = 'BALLS_MOVING';
 
@@ -329,21 +462,102 @@ function onShotSettled() {
   const wasBreak = game.isBreakShot;
   game.isBreakShot = false;
 
+  // Track player fouls & pocketed counts
+  const shooter = game.currentPlayer;
+  const objPocketed = (result.pocketedIds || []).filter((id) => id !== 0).length;
+  if (shooter === 0) {
+    game.playerPocketed += objPocketed;
+    if (result.foul) game.playerFouls += 1;
+  }
+
+  // Persist shot replay record into local IndexedDB
+  if (game.sessionId && game.recordingShot) {
+    const rec = {
+      ...game.recordingShot,
+      after: snapshotBalls(),
+      pocketedIds: result.pocketedIds || [],
+      foul: Boolean(result.foul),
+      foulReason: result.foulReason || '',
+    };
+    appendReplayShot(game.sessionId, rec, {
+      groups: game.groups,
+      playerFouls: game.playerFouls,
+      playerPocketed: game.playerPocketed,
+    }).catch(() => {});
+    game.recordingShot = null;
+  }
+
   if (result.gameOver) {
     game.phase = 'GAME_OVER';
     updateHUD();
     const isAI = game.mode === 'ai';
+    const won = result.winner === 0;
+    const storyCh = game.activeStoryChapter;
+
+    // Persist session completion + profile XP/stats/story stars locally!
+    poolScene.render();
+    const endPreview = captureCanvasPreview(canvas);
+    if (game.sessionId) {
+      finishSession(game.sessionId, {
+        winner: result.winner,
+        reason: result.reason,
+        groups: game.groups,
+        preview: endPreview,
+        playerFouls: game.playerFouls,
+        playerPocketed: game.playerPocketed,
+        shotCount: game.shotCounter,
+      }).catch(() => {});
+    }
+
+    (async () => {
+      try {
+        const prof = await getProfile();
+        prof.gamesPlayed += 1;
+        prof.totalBallsPocketed += game.playerPocketed;
+        prof.totalFouls += game.playerFouls;
+        if (won) {
+          prof.wins += 1;
+          prof.currentStreak += 1;
+          prof.bestStreak = Math.max(prof.bestStreak, prof.currentStreak);
+          prof.xp += storyCh ? storyCh.xpReward : game.difficulty === 'hard' ? 140 : game.difficulty === 'medium' ? 90 : 60;
+        } else {
+          prof.losses += 1;
+          prof.currentStreak = 0;
+          prof.xp += 20;
+        }
+        if (storyCh && won) {
+          const stars = computeChapterStars({
+            won: true,
+            playerFouls: game.playerFouls,
+            shotCount: game.shotCounter,
+          });
+          const prev = prof.storyProgress[storyCh.id];
+          prof.storyProgress[storyCh.id] = {
+            completed: true,
+            stars: Math.max(prev?.stars || 0, stars),
+            bestShots: prev?.bestShots ? Math.min(prev.bestShots, game.shotCounter) : game.shotCounter,
+            completedAt: Date.now(),
+          };
+        }
+        game.profile = await saveProfile(prof);
+      } catch {
+        // ignore storage errors
+      }
+    })();
+
     const winnerLabel = isAI
-      ? result.winner === 0
-        ? 'You Win!'
-        : 'AI Wins'
+      ? won
+        ? storyCh
+          ? `Chapter ${storyCh.number} Cleared!`
+          : 'You Win!'
+        : `${storyCh ? storyCh.opponent : 'AI'} Wins`
       : `Player ${result.winner + 1} Wins!`;
-    modalBadge.textContent = 'GAME OVER';
+    modalBadge.textContent = storyCh ? `STORY · CH.${storyCh.number}` : 'GAME OVER';
     modalTitle.textContent = winnerLabel;
     modalSubtitle.textContent = result.reason;
     btnStart.textContent = 'Play Again';
     overlay.classList.remove('hidden');
-    if (result.winner === 0 || !isAI) audio.playWin();
+    if (won || !isAI) audio.playWin();
     else audio.playFoul();
     return;
   }
@@ -681,17 +895,279 @@ diffBtns.forEach((btn) => {
 
 btnStart.addEventListener('click', () => {
   audio.unlock();
+  game.activeStoryChapter = null;
   overlay.classList.add('hidden');
   initRack();
 });
+
+// ---- Local Database Modal: Story, Sessions & Replays, Profile/Backup ----
+function switchDbTab(name) {
+  dbTabs.forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+  tabStory.classList.toggle('active', name === 'story');
+  tabSessions.classList.toggle('active', name === 'sessions');
+  tabProfile.classList.toggle('active', name === 'profile');
+  if (name === 'story') renderStoryTab();
+  if (name === 'sessions') renderSessionsTab();
+  if (name === 'profile') renderProfileTab();
+}
+
+async function renderStoryTab() {
+  const prof = await getProfile().catch(() => null);
+  if (!prof) {
+    tabStory.innerHTML = '<div class="empty-state">Local database unavailable in this context.</div>';
+    return;
+  }
+  game.profile = prof;
+  const lvlStart = (prof.level - 1) ** 2 * 80;
+  const lvlEnd = prof.level ** 2 * 80;
+  const pct = Math.max(0, Math.min(100, Math.round(((prof.xp - lvlStart) / Math.max(1, lvlEnd - lvlStart)) * 100)));
+
+  const rows = STORY_CHAPTERS.map((ch) => {
+    const prog = prof.storyProgress?.[ch.id];
+    const stars = prog?.stars || 0;
+    const starStr = `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}`;
+    return `
+      <div class="story-row ${prog?.completed ? 'done' : ''}">
+        <div class="story-num">${ch.number}</div>
+        <div class="story-info">
+          <div class="story-title">${ch.title}</div>
+          <div class="story-meta">vs ${ch.opponent} · ${ch.difficulty.toUpperCase()} · +${ch.xpReward} XP</div>
+          <div class="story-desc">${ch.story}</div>
+        </div>
+        <div class="story-stars" title="Best stars">${starStr}</div>
+        <button class="play-sm-btn" data-chapter="${ch.id}">${prog?.completed ? 'Replay' : 'Play'}</button>
+      </div>
+    `;
+  }).join('');
+
+  tabStory.innerHTML = `
+    <div class="xp-bar-wrap">
+      <span>LVL ${prof.level}</span>
+      <div class="xp-track"><div class="xp-fill" style="width:${pct}%"></div></div>
+      <span>${prof.xp} XP</span>
+    </div>
+    <div class="story-list">${rows}</div>
+  `;
+
+  tabStory.querySelectorAll('[data-chapter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ch = STORY_CHAPTERS.find((c) => c.id === btn.dataset.chapter);
+      if (!ch) return;
+      audio.unlock();
+      game.mode = 'ai';
+      game.difficulty = ch.difficulty;
+      game.activeStoryChapter = ch;
+      dbModal.classList.add('hidden');
+      overlay.classList.add('hidden');
+      initRack();
+    });
+  });
+}
+
+async function renderSessionsTab() {
+  const sessions = await listSessions(40).catch(() => []);
+  if (!sessions.length) {
+    tabSessions.innerHTML = '<div class="empty-state">No matches saved yet. Play a rack to automatically record its preview &amp; full 3D shot replay!</div>';
+    return;
+  }
+
+  tabSessions.innerHTML = `<div class="session-grid">${sessions
+    .map((s) => {
+      const dateStr = new Date(s.startedAt).toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const badgeCls = s.status !== 'completed' ? 'open' : s.winner === 0 ? 'win' : 'loss';
+      const badgeTxt = s.status !== 'completed' ? 'In Progress' : s.mode === 'pvp' ? `P${s.winner + 1} Won` : s.winner === 0 ? 'Victory' : 'Defeat';
+      const title = s.storyTitle || (s.mode === 'ai' ? `vs AI · ${s.difficulty}` : '2 Players');
+      const thumb = s.preview
+        ? `<img class="session-thumb" src="${s.preview}" alt="Match preview" />`
+        : `<div class="session-thumb empty">No preview</div>`;
+      return `
+        <div class="session-card">
+          ${thumb}
+          <div class="session-info">
+            <div class="session-head">
+              <strong style="font-size:12px">${title}</strong>
+              <span class="session-badge ${badgeCls}">${badgeTxt}</span>
+            </div>
+            <div class="session-sub">${dateStr} · ${s.shotCount || 0} ${(s.shotCount || 0) === 1 ? 'shot' : 'shots'}</div>
+            <div class="session-actions">
+              <button class="tiny-btn" data-replay="${s.id}">▶ Replay</button>
+              <button class="tiny-btn danger" data-del="${s.id}">Delete</button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('')}</div>`;
+
+  tabSessions.querySelectorAll('[data-replay]').forEach((btn) => {
+    btn.addEventListener('click', () => startSessionReplay(btn.dataset.replay));
+  });
+  tabSessions.querySelectorAll('[data-del]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await deleteSession(btn.dataset.del);
+      renderSessionsTab();
+    });
+  });
+}
+
+async function renderProfileTab() {
+  const prof = await getProfile().catch(() => null);
+  const sessions = await listSessions(200).catch(() => []);
+  if (!prof) {
+    tabProfile.innerHTML = '<div class="empty-state">Local database unavailable.</div>';
+    return;
+  }
+  const winRate = prof.gamesPlayed ? Math.round((prof.wins / prof.gamesPlayed) * 100) : 0;
+  const chaptersDone = Object.values(prof.storyProgress || {}).filter((p) => p.completed).length;
+
+  tabProfile.innerHTML = `
+    <div class="stats-grid">
+      <div class="stat-box"><div class="stat-val">${prof.level}</div><div class="stat-lbl">Player Level (${prof.xp} XP)</div></div>
+      <div class="stat-box"><div class="stat-val">${prof.wins}/${prof.gamesPlayed}</div><div class="stat-lbl">Wins (${winRate}%)</div></div>
+      <div class="stat-box"><div class="stat-val">${chaptersDone}/${STORY_CHAPTERS.length}</div><div class="stat-lbl">Story Chapters</div></div>
+      <div class="stat-box"><div class="stat-val">${prof.totalBallsPocketed}</div><div class="stat-lbl">Balls Pocketed</div></div>
+      <div class="stat-box"><div class="stat-val">${prof.bestStreak}</div><div class="stat-lbl">Best Win Streak</div></div>
+      <div class="stat-box"><div class="stat-val">${sessions.length}</div><div class="stat-lbl">Saved Replays</div></div>
+    </div>
+    <div class="db-actions-row">
+      <button id="btn-export-db" class="action-btn">Export Backup (JSON)</button>
+      <button id="btn-import-db" class="action-btn">Import Backup</button>
+      <button id="btn-clear-db" class="tiny-btn danger" style="padding:7px 12px">Reset Local DB</button>
+    </div>
+    <p style="margin-top:12px;font-size:11.5px;color:var(--text-muted);line-height:1.45">
+      Stored locally in your browser / desktop app via <b>IndexedDB</b> (<code>EightBallPoolDB</code>): story progress, match previews, shot logs, and full 3D replay frames. Zero cloud account required.
+    </p>
+  `;
+
+  document.getElementById('btn-export-db')?.addEventListener('click', async () => {
+    const json = await exportDatabaseJSON();
+    const blob = new Blob([json], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `8ball-pool-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showToast('Local database backup exported!', false, 2000);
+  });
+  document.getElementById('btn-import-db')?.addEventListener('click', () => dbImportInput.click());
+  document.getElementById('btn-clear-db')?.addEventListener('click', async () => {
+    if (!confirm('Clear all saved story progress, match previews, and replays?')) return;
+    await clearAllData();
+    game.profile = await getProfile();
+    renderProfileTab();
+    showToast('Local database cleared.', false, 2000);
+  });
+}
+
+dbImportInput.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    await importDatabaseJSON(await file.text());
+    game.profile = await getProfile();
+    renderProfileTab();
+    showToast('Backup restored successfully!', false, 2400);
+  } catch (err) {
+    showToast(`Import failed: ${err.message}`, true, 3000);
+  }
+  dbImportInput.value = '';
+});
+
+btnHistory.addEventListener('click', () => {
+  dbModal.classList.remove('hidden');
+  switchDbTab('story');
+});
+btnDbClose.addEventListener('click', () => dbModal.classList.add('hidden'));
+dbTabs.forEach((tab) => tab.addEventListener('click', () => switchDbTab(tab.dataset.tab)));
+
+// ---- Live 3D Shot-by-Shot Replay Player ----
+async function startSessionReplay(sessionId) {
+  const rep = await getReplay(sessionId);
+  if (!rep.shots || !rep.shots.length) {
+    showToast('This match has no recorded shots yet.', true, 2200);
+    return;
+  }
+  dbModal.classList.add('hidden');
+  overlay.classList.add('hidden');
+  game.phase = 'REPLAY';
+  game.replay = {
+    active: true,
+    shots: rep.shots,
+    shotIdx: 0,
+    frameIdx: 0,
+    timer: 0,
+    paused: false,
+    speed: 1,
+  };
+  replayBar.classList.remove('hidden');
+  document.body.classList.add('in-replay');
+  repPlay.textContent = '⏸';
+  repSpeed.textContent = '1×';
+  loadReplayShot(0);
+}
+
+function loadReplayShot(idx) {
+  const r = game.replay;
+  r.shotIdx = Math.max(0, Math.min(r.shots.length - 1, idx));
+  r.frameIdx = 0;
+  r.timer = 0;
+  const shot = r.shots[r.shotIdx];
+  applyBallSnapshot(shot.before);
+  game.aimAngle = shot.angle;
+  game.power = shot.power;
+  replayLabel.textContent = `Shot ${r.shotIdx + 1} / ${r.shots.length} · P${shot.player + 1}`;
+  if (shot.aiReasoning) {
+    showAIReasoning(shot.aiReasoning, Infinity);
+  } else {
+    hideAIReasoning(0);
+  }
+  showToast(
+    shot.foul
+      ? `Replay: P${shot.player + 1} — ${shot.foulReason}`
+      : shot.pocketedIds?.length
+      ? `Replay: P${shot.player + 1} pocketed #${shot.pocketedIds.join(', #')}`
+      : `Replay: P${shot.player + 1} shot (${Math.round(shot.power * 100)}%)`,
+    shot.foul,
+    2000
+  );
+}
+
+function exitReplay(resetToMenu = true) {
+  game.replay.active = false;
+  replayBar.classList.add('hidden');
+  document.body.classList.remove('in-replay');
+  hideAIReasoning(0);
+  if (resetToMenu) {
+    initRack(false);
+    game.phase = 'MENU';
+    overlay.classList.remove('hidden');
+  }
+}
+
+repPrev.addEventListener('click', () => loadReplayShot(game.replay.shotIdx - 1));
+repNext.addEventListener('click', () => loadReplayShot(game.replay.shotIdx + 1));
+repPlay.addEventListener('click', () => {
+  game.replay.paused = !game.replay.paused;
+  repPlay.textContent = game.replay.paused ? '▶' : '⏸';
+});
+repSpeed.addEventListener('click', () => {
+  game.replay.speed = game.replay.speed === 1 ? 2 : 1;
+  repSpeed.textContent = `${game.replay.speed}×`;
+});
+repExit.addEventListener('click', () => exitReplay(true));
 
 // Prevent context menu on canvas so right-drag orbits seamlessly
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('resize', () => poolScene.resize());
 
 // ---- Main Loop ----
-// Show a live racked table immediately behind the start modal!
-initRack();
+// Show a live racked table immediately behind the start modal (without creating a dummy DB session)!
+initRack(false);
 game.phase = 'MENU';
 showToast('', false, 0);
 toastEl.classList.add('hidden');
@@ -756,16 +1232,49 @@ function animate(now) {
       game.aimAngle = game.aiPlan.angle;
       const plan = game.aiPlan;
       game.aiPlan = null;
-      executeShot(plan.power, plan.spin);
+      executeShot(plan.power, plan.spin, plan.reasoning);
     }
   }
 
   // Cue strike follow-through animation
   poolScene.updateCueStrikeAnim(dt);
 
+  // Live 3D Replay Playback step
+  if (game.phase === 'REPLAY' && game.replay.active) {
+    const r = game.replay;
+    const shot = r.shots[r.shotIdx];
+    if (!r.paused && shot) {
+      r.timer += dt * r.speed;
+      const frameStep = 0.048; // ~21 Hz keyframes
+      while (r.timer >= frameStep) {
+        r.timer -= frameStep;
+        if (shot.frames && r.frameIdx < shot.frames.length) {
+          applyBallSnapshot(shot.frames[r.frameIdx]);
+          r.frameIdx += 1;
+        } else {
+          applyBallSnapshot(shot.after);
+          if (r.shotIdx < r.shots.length - 1) {
+            loadReplayShot(r.shotIdx + 1);
+          } else {
+            r.paused = true;
+            repPlay.textContent = '▶';
+          }
+          break;
+        }
+      }
+    }
+  }
+
   // Physics step
   if (game.phase === 'BALLS_MOVING') {
     const { moving, events } = stepPhysics(game.balls, dt, game.shotLog);
+    // Record compact ~20 Hz keyframe snapshot for 3D replay playback
+    if (game.recordingShot) {
+      game.recordTick += 1;
+      if (game.recordTick % 3 === 0 && game.recordingShot.frames.length < 180) {
+        game.recordingShot.frames.push(snapshotBalls());
+      }
+    }
     for (const ev of events) {
       if (ev.type === 'ball') {
         audio.playBallHit(ev.intensity);
