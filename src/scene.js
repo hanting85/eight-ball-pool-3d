@@ -365,48 +365,8 @@ export class PoolScene {
 
     this.scene.add(room);
 
-    // Sleek linear tournament billiard chandelier (auto-hidden in Top view)
-    const lamp = new THREE.Group();
-    const housingMat = new THREE.MeshStandardMaterial({
-      color: '#1b242c',
-      roughness: 0.34,
-      metalness: 0.65,
-    });
-    const diffuserMat = new THREE.MeshStandardMaterial({
-      color: '#fff6e0',
-      emissive: '#ffe0a8',
-      emissiveIntensity: 2.2,
-      roughness: 0.25,
-    });
-    const rodMat = new THREE.MeshStandardMaterial({
-      color: '#b89657',
-      roughness: 0.28,
-      metalness: 0.88,
-    });
-
-    const fixtureY = 1.62;
-    const outerBox = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.09, 0.56), housingMat);
-    outerBox.position.y = fixtureY;
-    lamp.add(outerBox);
-
-    const trimBand = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.018, 0.59), rodMat);
-    trimBand.position.y = fixtureY - 0.038;
-    lamp.add(trimBand);
-
-    const diffuser = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.44), diffuserMat);
-    diffuser.rotation.x = Math.PI / 2;
-    diffuser.position.y = fixtureY - 0.047;
-    lamp.add(diffuser);
-
-    const rodLen = FLOOR_Y + wallH - fixtureY;
-    [-0.78, 0.78].forEach((rx) => {
-      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, rodLen, 10), rodMat);
-      rod.position.set(rx, fixtureY + rodLen / 2, 0);
-      lamp.add(rod);
-    });
-
-    this.scene.add(lamp);
-    this.lampGroup = lamp;
+    // Overhead hanging chandelier mesh removed per user request so top/orbit views are 100% unobstructed.
+    // (Lighting SpotLight + dual warm PointLights + PMREM softbox reflections remain active!)
   }
 
   _buildTable() {
@@ -1640,7 +1600,6 @@ export class PoolScene {
 
   setCameraPreset(preset, cueBall = null, aimAngle = 0, immediate = false) {
     this.camPreset = preset;
-    this.lampGroup.visible = preset !== 'overhead';
 
     const aspect = this.camera.aspect || 1.6;
     const zoomScale = Math.max(1.0, 1.56 / Math.max(0.75, aspect));

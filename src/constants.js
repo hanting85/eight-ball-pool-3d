@@ -81,7 +81,7 @@ export const PHYSICS = {
   linearDamping: 0.045, // subtle air/felt viscous damping
   stopSpeed: 0.008, // speed below which ball stops
   spinDecay: 2.8, // english spin decay rate
-  topBackSpinAccel: 0.95, // follow / draw coupling strength
+  topBackSpinAccel: 0.55, // realistic follow / draw coupling strength
   englishRailEffect: 0.16, // side-spin deflection off rails
   maxShotSpeed: 5.4, // m/s on 100% power break
   minShotSpeed: 0.38, // m/s on gentle tap

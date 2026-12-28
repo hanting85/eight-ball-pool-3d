@@ -140,10 +140,10 @@ export function stepPhysics(balls, dt, shotLog) {
             const tz = nx;
             let vt = b.vx * tx + b.vz * tz;
 
-            // Side-spin (english) kick along cushion tangent
+            // Side-spin (english) kick along cushion tangent (right-hand CCW -> opposite to slip!)
             if (b.id === 0 && Math.abs(b.english) > 0.01) {
               const kick = b.english * Math.abs(vn) * PHYSICS.englishRailEffect;
-              vt += kick;
+              vt -= kick;
               b.english *= 0.48;
             }
 
